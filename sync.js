@@ -25,17 +25,18 @@ const Shared = (() => {
 
   function client(config, location, secure, send = fetch) {
     if (!approved(config,location,secure)) fail("config");
-    let token, refresh, expires, user, slot, stopped = false;
+    let token, expires, slot, stopped = false;
     const requests = new Set();
+    const hex32 = value => typeof value==="string" && /^[0-9a-f]{64}$/.test(value);
+    const six = value => typeof value==="string" && /^[0-9]{6}$/.test(value);
 
-    async function post(path, body, bearer) {
+    async function post(method, body) {
       const controller = new AbortController();
       requests.add(controller);
       const timer = setTimeout(()=>controller.abort(),20000);
       try {
         const headers = {apikey:config.publishableKey,"Content-Type":"application/json"};
-        if (bearer) headers.Authorization = "Bearer "+bearer;
-        const response = await send(config.url+path, {
+        const response = await send(config.url+"/rest/v1/rpc/our_pin_"+method, {
           method:"POST", headers, body:JSON.stringify(body), signal:controller.signal,
           redirect:"error", credentials:"omit", cache:"no-store", referrerPolicy:"no-referrer"
         });
@@ -43,36 +44,47 @@ const Shared = (() => {
         if (response.status===409) fail("conflict");
         if (response.status===413 || response.status===422) fail("invalid");
         if (!response.ok) fail("network");
-        if (response.status!==204) return await response.json();
+        return await response.json();
       } finally {
         clearTimeout(timer);
         requests.delete(controller);
       }
     }
-    async function authorize(grant,body) {
-      let result;
-      try { result = await post("/auth/v1/token?grant_type="+grant,body); }
-      catch { fail("denied"); }
-      if (stopped || !result?.user?.id || (user && user!==result.user.id) ||
-          !result.access_token || !result.refresh_token || !Number.isFinite(result.expires_in) ||
-          result.expires_in<=0) fail("denied");
-      user = result.user.id;
-      token = result.access_token;
-      refresh = result.refresh_token;
-      expires = Date.now()+result.expires_in*1000;
-      return user;
+    function checkSession() {
+      if (stopped || !token || Date.now()>=expires) fail("denied");
     }
     async function rpc(method,params) {
-      if (stopped || !token) fail("denied");
-      if (Date.now()+60000 >= expires) await authorize("refresh_token",{refresh_token:refresh});
-      const result = await post("/rest/v1/rpc/our_"+method,params,token);
-      if (stopped || ![1,2].includes(result?.slot) || (slot && result.slot!==slot) ||
-          !Number.isSafeInteger(result.revision) || result.revision<0) fail("denied");
-      slot = result.slot;
+      checkSession();
+      const result = await post(method,{session_token:token,...params});
+      checkSession();
+      if (result?.slot!==slot || !Number.isSafeInteger(result.revision) || result.revision<0) fail("denied");
+      return result;
+    }
+    async function authenticate(method,body) {
+      const result = await post(method,body);
+      if (stopped) fail("denied");
+      if (result?.status==="locked") fail("locked");
+      if (result?.status!=="ok") fail("denied");
       return result;
     }
     return {
-      login:(email,password)=>authorize("password",{email,password}),
+      async setup(setup_code,pin) {
+        if (stopped || token || !six(pin) || !hex32(setup_code)) fail("denied");
+        await authenticate("setup",{setup_code,pin});
+      },
+      async login(pin) {
+        if (stopped || token || !six(pin)) fail("denied");
+        const start = Date.now();
+        const r = await authenticate("login",{pin});
+        if (!hex32(r.token) || ![1,2].includes(r.slot) ||
+            !Number.isSafeInteger(r.generation) || r.generation<1 ||
+            !Number.isSafeInteger(r.expires_in) || r.expires_in<1 || r.expires_in>3600) fail("denied");
+        token = r.token;
+        slot = r.slot;
+        expires = start+r.expires_in*1000;
+        checkSession();
+        return {identity:slot+"-"+r.generation,expires};
+      },
       async read(known=-1) {
         const r = await rpc("read",{known});
         if (r.revision<known) fail("denied");
@@ -81,6 +93,7 @@ const Shared = (() => {
         catch { fail("denied"); }
       },
       async write(expected,doc) {
+        checkSession();
         const payload = translate(doc,slot,true);
         if (new Blob([JSON.stringify(payload)]).size > 8*1024*1024) fail("invalid");
         const r = await rpc("save",{expected,payload,expected_slot:slot});
@@ -90,9 +103,9 @@ const Shared = (() => {
       async logout() {
         stopped = true;
         for (const request of requests) request.abort();
-        const bearer = token;
-        user = refresh = token = undefined;
-        if (bearer) await post("/auth/v1/logout?scope=local",{},bearer);
+        const session_token = token;
+        expires = slot = token = undefined;
+        if (session_token && (await post("logout",{session_token}))?.status!=="ok") fail("network");
       }
     };
   }

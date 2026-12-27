@@ -222,7 +222,7 @@ const select = (label,name,items,value) => `<label>${label}<select name="${name}
 let editing = null, confirmation = null, photoToken = 0;
 function openForm(title,body,extra="",submit="저장") {
   confirmation = null;
-  dialog.innerHTML = `<form id="entry">
+  dialog.innerHTML = `<form id="entry" autocomplete="off">
     <div class="between dialog-head"><h2 id="dialogTitle">${title}</h2>${button("cancel",icon("close"),"icon-btn","","닫기")}</div>
     <div class="fields">${body}</div>
     <p role="alert" class="error"></p>
@@ -496,7 +496,7 @@ issue.setAttribute("aria-labelledby","issueTitle");
 issue.addEventListener("cancel",e=>e.preventDefault());
 document.body.append(issue);
 $("#settings").innerHTML=icon("settings",21);
-let renderedDay, queued = false;
+let renderedDay, expiryTimer, queued = false;
 
 function conceal() {
   unlocked = false;
@@ -519,6 +519,7 @@ function forget() {
   data = revision = identity = slot = pending = live = undefined;
 }
 function stop() {
+  clearTimeout(expiryTimer);
   const old = api;
   api = undefined;
   busy = queued = resumeNeeded = false;
@@ -534,31 +535,64 @@ function logout() {
     if (!api) notice.textContent = "이 기기에서 로그아웃했지만 서버 세션 종료를 확인하지 못했어요.";
   });
 }
-function loginPage(message="") {
+function clearCredentials() {
+  for (const selector of ["#pin","#confirmPin","#setupCode"]) {
+    const input = $(selector);
+    if (input) input.value = "";
+  }
+}
+function loginPage(message="",setup=false) {
+  clearCredentials();
   notice.textContent = message;
+  const pinAttrs = 'type="password" inputmode="numeric" minlength="6" maxlength="6" pattern="[0-9]{6}" autocomplete="off" required';
   main.innerHTML = `<section class="signin panel"><h1>우리의 2027년</h1>
-    <p class="hint">초대받은 두 사람만 로그인할 수 있어요. 새로고침하거나 앱을 다시 열면 다시 로그인해 주세요.</p>
+    <p class="hint">${setup ?
+      "관리자에게 받은 일회용 코드를 입력하고 무작위 숫자 6자리를 정해 주세요. 날짜, 반복되거나 연속된 숫자는 피하세요." :
+      "두 사람 모두 PIN을 설정하면 로그인할 수 있어요. 새로고침하거나 앱을 다시 열면 다시 로그인해 주세요."}</p>
     <form id="signin" autocomplete="off" class="fields">
-    <label>이메일<input id="email" type="email" autocomplete="off" required></label>
-    <label>비밀번호<input id="password" type="password" autocomplete="off" required></label>
-    <button class="primary" type="submit">로그인</button></form>
+    ${setup?'<label>일회용 설정 코드<input id="setupCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" pattern="[0-9a-f]{64}" required></label>':""}
+    <label>${setup?"새 ":""}PIN 6자리<input id="pin" ${pinAttrs}></label>
+    ${setup?`<label>PIN 확인<input id="confirmPin" ${pinAttrs}></label>`:""}
+    <button class="primary" type="submit">${setup?"PIN 설정":"로그인"}</button></form>
+    <button type="button" id="switchMode" class="action-link">${setup?"로그인으로 돌아가기":"처음이신가요? PIN 설정"}</button>
     ${identity?'<button id="forget" class="light">남은 편집 내용 지우기</button>':""}</section>`;
+  $("#switchMode").onclick = ()=>loginPage("",!setup);
   if (identity) $("#forget").onclick = logout;
   $("#signin").onsubmit = e=>{
     e.preventDefault();
     if (api || document.hidden) return;
+    if (setup && $("#pin").value!==$("#confirmPin").value) {
+      $("#pin").value = $("#confirmPin").value = "";
+      notice.textContent = "PIN이 일치하지 않아요. 다시 입력해 주세요.";
+      $("#pin").focus();
+      return;
+    }
     api = Shared.client(Release,location,window.isSecureContext);
-    const attempt = api.login($("#email").value.trim(),$("#password").value);
-    $("#password").value = "";
+    const attempt = setup ? api.setup($("#setupCode").value,$("#pin").value) : api.login($("#pin").value);
+    clearCredentials();
     conceal();
-    notice.textContent = "로그인 확인 중…";
+    notice.textContent = setup?"PIN 설정 중…":"로그인 확인 중…";
     run(async client=>{
-      const id = await attempt;
+      let session;
+      try { session = await attempt; }
+      catch (error) {
+        if (client!==api) return;
+        stop()?.catch(()=>{});
+        const message = error.message==="locked" ? "로그인이 일시적으로 잠겼어요. 15분 후 다시 시도해 주세요." :
+          setup ? "설정을 확인할 수 없어요. 코드와 PIN을 확인하고 필요하면 관리자에게 새 코드를 요청해 주세요." :
+          "로그인할 수 없어요. PIN과 연결 상태를 확인해 주세요.";
+        return loginPage(message,setup);
+      }
       if (client!==api) return;
+      if (setup) {
+        stop()?.catch(()=>{});
+        return loginPage("PIN을 설정했어요. 두 사람 모두 설정한 뒤 로그인해 주세요.");
+      }
+      expiryTimer = setTimeout(()=>{ if (client===api) denied(); },session.expires-Date.now());
       const snapshot = await client.read();
       if (client!==api) return;
-      if (identity && (identity!==id || slot!==snapshot.slot)) forget();
-      identity = id;
+      if (identity && (identity!==session.identity || slot!==snapshot.slot)) forget();
+      identity = session.identity;
       slot = snapshot.slot;
       reveal(snapshot);
     });
@@ -568,8 +602,8 @@ function denied() {
   conceal();
   if (!editing && !pending) forget();
   stop()?.catch(()=>{});
-  loginPage(identity ? "접근을 확인할 수 없어요. 편집 내용은 같은 계정으로 다시 로그인하면 복원돼요. 다른 계정으로 로그인하면 사라져요." :
-    "로그인 또는 접근 권한을 확인할 수 없어요. 연결과 계정을 확인해 주세요.");
+  loginPage(identity ? "같은 PIN으로 다시 로그인하면 편집 내용을 복원해요. 다른 PIN으로 로그인하면 사라져요." :
+    "접근을 확인할 수 없어요. 연결을 확인하고 다시 로그인해 주세요.");
 }
 function accept(snapshot) {
   if (snapshot.data) {
@@ -594,7 +628,7 @@ function reveal(snapshot) {
   if (pending) review(snapshot);
 }
 
-// Serialize reads, refresh-token rotation and writes. The client object also
+// Serialize reads and writes. The client object also
 // serves as a generation guard for late responses after logout or re-login.
 async function run(job) {
   if (!api || busy) return;
@@ -733,11 +767,7 @@ window.addEventListener("beforeunload",e=>{
   if (pending || editing) { e.preventDefault(); e.returnValue = true; }
 });
 function hide() {
-  if (!api) {
-    const password = $("#password");
-    if (password) password.value="";
-    return;
-  }
+  if (!api) return clearCredentials();
   if (!identity || (!unlocked && !resumeNeeded)) return denied();
   conceal();
   resumeNeeded = true;
@@ -747,7 +777,13 @@ if (window.top !== window.self || !Shared.approved(Release,location,window.isSec
   return;
 }
 document.addEventListener("visibilitychange",()=>document.hidden ? hide() : resume());
-window.addEventListener("pagehide",hide);
+window.addEventListener("pagehide",()=>{
+  clearCredentials();
+  conceal();
+  forget();
+  stop()?.catch(()=>{});
+  loginPage();
+});
 window.addEventListener("pageshow",()=>{if (resumeNeeded) resume();});
 window.addEventListener("online",poll);
 window.addEventListener("focus",poll);
