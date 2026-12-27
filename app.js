@@ -87,7 +87,7 @@ function home() {
   const stat = (symbol,label,value,tint) => `<span class="stat-icon ${tint}">${icon(symbol,24)}</span><span><span class="stat-label">${label}</span><b>${value}</b></span>${icon("right",17)}`;
   const cover = P.coverOK(data.coverPhoto);
   return `<section class="hero${cover?" custom-cover":""}">
-    ${cover?`<img class="cover" src="${esc(data.coverPhoto)}" alt="">`:'<div class="scene"></div>'}
+    ${cover?`<img class="cover" src="${esc(data.coverPhoto)}" alt="공유 홈 사진">`:'<div class="scene"></div>'}
     ${button("cover",icon("camera",17)+(cover?"사진 변경":"사진 선택"),"cover-edit","","공유 홈 사진 "+(cover?"변경":"선택"))}
     <div class="hero-content">
       ${button("settings",icon("calendar",16)+human(d),"hero-date","","기준일 "+d+" 설정")}
@@ -151,7 +151,7 @@ function shiftBadge(code,detail=false) {
 }
 function shiftSettings() {
   const active = !!data.shifts;
-  const legend = dutyChoices.map(code=>shiftBadge(code)).join("");
+  const legend = dutyChoices.map(code=>code==="OFF"?'<span class="duty duty-OFF">휴무</span>':shiftBadge(code)).join("");
   return `<div class="shift-tools">
     <div class="group-buttons" role="group" aria-label="근무표 설정">${P.groups.map(key=>button("shift",
       icon(data.shifts?.[key]?"edit":"plus",15)+key+(data.shifts?.[key]?" 수정":" 설정"),"secondary",key,
@@ -190,7 +190,7 @@ function calendar() {
   for (let i=1;i<=lastDay;i++) {
     const d = P.dateKey(month,i), n = events.filter(x=>x.date===d).length;
     const shifts = visible ? duties(d) : null;
-    const badges = shifts ? shifts.codes.map(v=>shiftBadge(v)).join("") : "";
+    const badges = shifts ? shifts.codes.map((v,i)=>`<span class="shift-line shift-group-${i+2}">${shiftBadge(v)}</span>`).join("") : "";
     days += `<button class="day${d===ref()?" today":""}${shifts?.off?" both-off":""}" data-action="day" data-arg="${d}" aria-pressed="${day===d}"
       aria-label="${human(d)}${d===ref()?", 기준일":""}, 일정 ${n}개${shifts?", "+shifts.label:""}">${i}${badges}<span class="dots">${"<i></i>".repeat(Math.min(n,3))}</span></button>`;
   }

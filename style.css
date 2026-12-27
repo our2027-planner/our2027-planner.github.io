@@ -63,9 +63,14 @@ main.wrap {padding:18px 0 calc(var(--nav) + 32px + env(safe-area-inset-bottom))}
 .hero {position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(125deg,#f7e7df,#f7ded2 70%);height:clamp(204px,54vw,256px)}
 .scene {position:absolute;inset:0;z-index:-1;background:url("assets/evening.svg") bottom right / 114% auto no-repeat}
 .scene::after {content:"";position:absolute;inset:0;background:linear-gradient(90deg,#f7e7df 0%,#f7e6deed 16%,#f7e4db85 42%,transparent 64%),linear-gradient(#f7ded2 0%,#f7ded2 29%,transparent 48%)}
-.cover {position:absolute;inset:0 0 0 auto;width:68%;height:100%;object-fit:cover;z-index:-1}
-.custom-cover .hero-content {background:linear-gradient(90deg,#f7e7df 33%,#f7e7dfed 47%,transparent 71%)}
+/* Custom photographs are shown in their entirety, never behind text or controls. */
+.hero.custom-cover {height:auto;display:grid;grid-template-areas:"title" "image" "action";background:#f7e7df}
+.custom-cover .cover {grid-area:image;display:block;position:static;width:100%;height:auto;max-height:min(65vh,600px);object-fit:contain;object-position:center;background:#f7e7df;z-index:auto}
+.custom-cover .hero-content {grid-area:title;height:auto;padding:17px 19px 18px;background:none;display:block}
+.custom-cover .year {width:100%;max-width:310px;margin-top:12px}
+
 .cover-edit {position:absolute;right:12px;bottom:12px;min-height:40px;padding:0 13px;border-radius:22px;background:#fffefaed;color:var(--deep);font-size:13px;font-weight:600;box-shadow:0 1px 6px #382b2b18}
+.custom-cover .cover-edit {grid-area:action;position:static;justify-self:end;margin:10px 12px;align-self:center;min-height:40px}
 .hero-content {height:100%;padding:17px 19px;color:var(--deep)}
 .hero-date {min-height:32px;color:#7c494c;font-size:12px;font-weight:550;gap:7px}
 .hero h1 {display:flex;align-items:center;gap:0;margin-top:5px;font:700 clamp(27px,7.25vw,40px)/1.35 var(--font);letter-spacing:-.07em;white-space:nowrap}
@@ -169,14 +174,17 @@ nav {position:fixed;z-index:3;bottom:0;left:0;right:0;background:#fffdf9f7;backd
 .duty-A,.duty-D {background:#faedcc;color:#754a0e}
 .duty-B,.duty-E {background:#fae2de;color:#903848}
 .duty-C,.duty-N {background:#e6e8f8;color:#434c87}
-.duty-LEAVE,.duty-OFF {background:#dfefe3;color:#285e43}
+.duty-OFF {background:#e0f0e4;color:#285e43}
+.duty-LEAVE {background:#f1d8ef;color:#742f72}
 .unset-duty {background:#f6f2ec;color:var(--muted)}
 .shift-guide {font-size:13px;text-align:center;color:var(--muted)}
 .both-off {color:#285e43;background:#eff7ee;box-shadow:inset 0 0 0 1px #91b198}
 .shift-guide .both-off,.shift-detail .both-off {display:inline-block;padding:2px 9px;border-radius:10px;font-size:13px}
-.with-shifts .day {height:auto;min-height:74px;width:min(96%,56px);padding:3px 0;border-radius:10px}
-.day .duty {font-size:11px;line-height:16px;width:min(90%,38px);padding:0;border-radius:5px}
-.day.both-off .duty {background:#cce6d1}
+.with-shifts .day {height:auto;min-height:78px;width:min(100%,64px);padding:3px 1px;border-radius:10px}
+.shift-line {display:flex;align-items:center;justify-content:center;width:90%;max-width:56px;padding:1px 0}
+.shift-line+.shift-line {border-top:1.5px solid #b6a39c;padding-top:4px;margin-top:1px}
+.day[aria-pressed=true] .shift-line+.shift-line {border-color:rgba(255,255,255,.8)}
+.day .duty {font-size:11px;line-height:18px;width:100%;max-width:42px;padding:0 2px;border-radius:4px}
 .shift-detail {padding:8px 0;border-bottom:1px solid var(--line)}
 .shift-detail .between {margin:6px 0}
 .shift-detail .duty {margin-right:auto;font-size:14px}
@@ -231,9 +239,6 @@ textarea {resize:vertical}
 #preview:empty {display:none}
 #preview .light {margin-top:8px}
 #toast:not(:empty) {position:fixed;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:11px 18px;font-size:14px;border-radius:16px;background:#462e32;color:white;box-shadow:0 3px 12px #361a241a;width:max-content;max-width:88%;text-align:center;z-index:5;pointer-events:none}
-@media (max-width:679px) {
-  .custom-cover .hero-content {background:linear-gradient(90deg,#f7e7df 33%,#f7e7dfed 52%,transparent 80%),linear-gradient(#f7e7dfee 0%,#f7e7dfc9 38%,transparent 60%)}
-}
 @media (max-width:360px) {
   :root {--pad:12px}
   .brand {font-size:20px}
