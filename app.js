@@ -88,7 +88,7 @@ function home() {
   const cover = P.coverOK(data.coverPhoto);
   return `<section class="hero${cover?" custom-cover":""}">
     ${cover?`<img class="cover" src="${esc(data.coverPhoto)}" alt="공유 홈 사진">`:'<div class="scene"></div>'}
-    ${button("cover",icon("camera",17)+(cover?"사진 변경":"사진 선택"),"cover-edit","","공유 홈 사진 "+(cover?"변경":"선택"))}
+    ${button("cover",icon("camera",cover?20:17)+(cover?"":"사진 선택"),"cover-edit","","공유 홈 사진 "+(cover?"변경":"선택"))}
     <div class="hero-content">
       ${button("settings",icon("calendar",16)+human(d),"hero-date","","기준일 "+d+" 설정")}
       <h1 tabindex="-1" aria-label="우리의 2027년">우리의 <em>2027</em>년<svg viewBox="0 0 45 41" aria-hidden="true"><path d="M7 34C6 29-4 12 4 8S17 18 17 18C18 6 34-3 35 10S17 32 7 34Z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></h1>

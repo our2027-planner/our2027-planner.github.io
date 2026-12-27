@@ -63,14 +63,21 @@ main.wrap {padding:18px 0 calc(var(--nav) + 32px + env(safe-area-inset-bottom))}
 .hero {position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(125deg,#f7e7df,#f7ded2 70%);height:clamp(204px,54vw,256px)}
 .scene {position:absolute;inset:0;z-index:-1;background:url("assets/evening.svg") bottom right / 114% auto no-repeat}
 .scene::after {content:"";position:absolute;inset:0;background:linear-gradient(90deg,#f7e7df 0%,#f7e6deed 16%,#f7e4db85 42%,transparent 64%),linear-gradient(#f7ded2 0%,#f7ded2 29%,transparent 48%)}
-/* Custom photographs are shown in their entirety, never behind text or controls. */
-.hero.custom-cover {height:auto;display:grid;grid-template-areas:"title" "image" "action";background:#f7e7df}
-.custom-cover .cover {grid-area:image;display:block;position:static;width:100%;height:auto;max-height:min(65vh,600px);object-fit:contain;object-position:center;background:#f7e7df;z-index:auto}
-.custom-cover .hero-content {grid-area:title;height:auto;padding:17px 19px 18px;background:none;display:block}
-.custom-cover .year {width:100%;max-width:310px;margin-top:12px}
+/* Keep the full photo visible. A small text overlay replaces the old separate rows. */
+.hero.custom-cover {height:auto;min-height:170px;background:#332d2b}
+.custom-cover .cover {display:block;width:100%;height:auto;min-height:170px;max-height:max(170px,min(65vh,600px));object-fit:contain;object-position:center}
+.custom-cover .hero-content {position:absolute;inset:0;height:auto;padding:16px 18px;display:block;color:#fff;pointer-events:none;text-shadow:0 1px 3px #000,0 0 9px #0009}
+.custom-cover .hero-date {position:absolute;bottom:12px;left:18px;max-width:calc(100% - 84px);min-height:36px;font-size:11px;color:#fff;pointer-events:auto;text-shadow:0 1px 3px #000,0 0 8px #0009}
+.hero.custom-cover h1 {color:#fff;font-size:clamp(23px,5.8vw,32px);font-weight:650;margin-top:0;letter-spacing:-.045em}
+.hero.custom-cover h1 em {font-size:1em}
+.hero.custom-cover h1 svg {color:#fff;filter:drop-shadow(0 1px 2px #0009)}
+.custom-cover .year {width:min(68%,240px);margin-top:7px;font-size:11px;color:#fff}
+.custom-cover .year b {color:#fff;font-size:14px}
+.custom-cover .year .track {height:3px;margin-top:5px;background:#ffffff70;box-shadow:0 0 2px #000b}
+.custom-cover .year .track span {background:#fff}
 
 .cover-edit {position:absolute;right:12px;bottom:12px;min-height:40px;padding:0 13px;border-radius:22px;background:#fffefaed;color:var(--deep);font-size:13px;font-weight:600;box-shadow:0 1px 6px #382b2b18}
-.custom-cover .cover-edit {grid-area:action;position:static;justify-self:end;margin:10px 12px;align-self:center;min-height:40px}
+.custom-cover .cover-edit {z-index:1;right:12px;bottom:12px;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;background:#2229;color:#fff;border:1px solid #ffffff80;box-shadow:0 1px 4px #0005}
 .hero-content {height:100%;padding:17px 19px;color:var(--deep)}
 .hero-date {min-height:32px;color:#7c494c;font-size:12px;font-weight:550;gap:7px}
 .hero h1 {display:flex;align-items:center;gap:0;margin-top:5px;font:700 clamp(27px,7.25vw,40px)/1.35 var(--font);letter-spacing:-.07em;white-space:nowrap}
