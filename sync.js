@@ -142,6 +142,26 @@ const Shared = (() => {
         group = Planner.groups.find(k=>!same(base.shifts?.[k],draft.shifts?.[k]));
         if (!group) continue;
         [before,mine,theirs] = [base,draft,latest].map(doc=>doc.shifts?.[group]);
+        // A date-only leave edit must not replace the entire group's schedule.
+        if (before && mine && same(before.anchor,mine.anchor) && same(before.sequence,mine.sequence)) {
+          const dates = Object.keys({...before.overrides,...mine.overrides})
+            .filter(d=>!same(before.overrides[d],mine.overrides[d]));
+          if (dates.length===1) {
+            const date = dates[0], oldCode = before.overrides[date], newCode = mine.overrides[date];
+            if ((oldCode===undefined && newCode==="LEAVE") || (oldCode==="LEAVE" && newCode===undefined)) {
+              const currentCode = theirs?.overrides[date];
+              if (!theirs) return {blocked:true};
+              if (currentCode===newCode) return {done:true};
+              const regular = Planner.shiftOn({...theirs,overrides:{}},date);
+              if (currentCode!==oldCode || (newCode==="LEAVE" && (!regular || regular==="OFF"))) return {blocked:true};
+              const overrides = {...theirs.overrides};
+              if (newCode===undefined) delete overrides[date];
+              else overrides[date] = newCode;
+              return {type:"shiftLeave",group,date,mine:newCode,theirs:currentCode,
+                merged:Planner.withGroup(latest,group,{...theirs,overrides}),collision:false};
+            }
+          }
+        }
         merged = Planner.withGroup(latest,group,mine);
       } else if (type==="reflections") {
         const month = Object.keys({...base[type],...draft[type]}).find(i=>!same(base[type][i],draft[type][i]));

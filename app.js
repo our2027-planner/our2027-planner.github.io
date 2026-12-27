@@ -153,14 +153,13 @@ function shiftSettings() {
   const active = !!data.shifts;
   const legend = dutyChoices.map(code=>code==="OFF"?'<span class="duty duty-OFF">휴무</span>':shiftBadge(code)).join("");
   return `<div class="shift-tools">
-    <div class="group-buttons" role="group" aria-label="근무표 설정">${P.groups.map(key=>button("shift",
-      icon(data.shifts?.[key]?"edit":"plus",15)+key+(data.shifts?.[key]?" 수정":" 설정"),"secondary",key,
-      key+" 근무 "+(data.shifts?.[key]?"수정":"설정"))).join("")}
+    <div class="between"><strong>교대 근무표</strong>
       ${active?`<button type="button" class="light" data-action="showShifts" data-arg="" aria-label="근무 표시" aria-pressed="${ui.showShifts}">${ui.showShifts?"근무 숨기기":"근무 보기"}</button>`:""}
     </div>
-    ${!active?'<p class="hint">근무표가 비어 있어요. 조별로 기준일과 반복 순서를 설정해 주세요.</p>':
+    ${!active?'<p class="hint">등록된 교대 근무표가 없어요.</p>':
       ui.showShifts?`<div class="shift-key">${legend}</div>
-        <p class="shift-guide">위 2조 · 아래 3조${P.groups.every(k=>data.shifts[k])?' · <span class="both-off">함께 휴무</span>':' · – 미설정'}</p>`:""}
+        <p class="shift-guide">위 2조 · 아래 3조${P.groups.every(k=>data.shifts[k])?' · <span class="both-off">함께 휴무</span>':' · – 미설정'}</p>
+        <p class="shift-guide">날짜를 선택하면 연차만 등록하거나 취소할 수 있어요.</p>`:""}
   </div>`;
 }
 function duties(date) {
@@ -175,9 +174,11 @@ function shiftDetail(date) {
     ${off?'<strong class="both-off">함께 휴무</strong>':""}
     ${P.groups.map((key,i)=>{
       const g = data.shifts[key], exception = g?.overrides[date];
+      const editable = g && (exception==="LEAVE" || (!exception && codes[i] && codes[i]!=="OFF"));
+      const label = exception==="LEAVE" ? "연차 취소" : "연차 등록";
       return `<div class="between"><strong>${key}</strong>${shiftBadge(codes[i],true)}
-        ${button(g?"override":"shift",g?(exception?"변경일 수정":"이날 변경"):"근무 설정","light",key,
-          key+(g?" "+human(date)+" 근무 변경":" 근무 설정"))}</div>`;
+        ${editable?button("override",label,"light",key,key+" "+human(date)+" "+label):
+          `<span class="hint">${!g?"미설정":exception?"기존 변경 유지":"휴무일"}</span>`}</div>`;
     }).join("")}
   </div>`;
 }
@@ -338,60 +339,33 @@ function settings(type) {
       data.anniversary?button("clear",icon("trash",17)+"삭제","action-link"):"");
   }
 }
-function shiftDraft(values) {
-  const anchor = values.get("anchor"), sequence = P.parseCycle(values.get("sequence"));
-  const overrides = data.shifts?.[editing.group]?.overrides || {};
-  return {anchor,sequence,overrides};
-}
-function previewShift(values) {
-  const g = shiftDraft(values);
-  const preview = dialog.querySelector("#shiftPreview");
-  if (!P.validGroup(g)) {
-    preview.textContent = !P.validDate(g.anchor) ? "1900~2100년 사이의 기준일을 선택해 주세요." :
-      "A, B, C, OFF를 쉼표로 구분해 1~"+P.maxCycle+"일분 입력해 주세요.";
-    return false;
-  }
-  const days = [];
-  for (let i=0;i<7;i++) {
-    const d = new Date(g.anchor+"T00:00:00Z");
-    d.setUTCDate(d.getUTCDate()+i);
-    const date = d.toISOString().slice(0,10);
-    if (!P.validDate(date)) break;
-    days.push(`<li>${number(date)}/${number(date,8)}${shiftBadge(P.shiftOn(g,date),true)}${g.overrides[date]?"변경일":""}</li>`);
-  }
-  preview.innerHTML = `<strong>${g.sequence.length}일 주기 · 기준일부터 미리보기</strong><ul>${days.join("")}</ul>`;
-  return true;
-}
-function editShift(group) {
-  if (!P.groups.includes(group)) return;
+function leaveAction(group,date) {
+  if (!P.groups.includes(group) || !P.validDate(date)) return null;
   const g = data.shifts?.[group];
-  editing = {type:"shifts",group};
-  const count = Object.keys(g?.overrides || {}).length;
-  openForm(group+" 근무 설정",
-    field("기준일 (반복 첫날)","anchor",g?.anchor || calendarDate(),dateAttrs+" required")+
-    field("반복 순서","sequence",g?.sequence.join(","),'required maxlength="320" spellcheck="false" autocapitalize="characters" placeholder="예시 A,B,C,OFF"')+
-    `<p class="hint">A · B · C · OFF (휴) · 연차는 날짜별로만 설정해요.<br>쉼표로 구분해 최대 ${P.maxCycle}일분을 입력하세요. 기준일 전후로 반복해요.</p>
-     ${count?`<p class="hint">따로 변경한 ${count}일은 그대로 유지돼요. 날짜를 눌러 수정할 수 있어요.</p>`:""}
-     <div id="shiftPreview" role="status"></div>`,
-    g?button("clearShift","조 설정 삭제","action-link"):"");
-  previewShift(new FormData($("#entry")));
+  if (!g) return null;
+  const current = g.overrides[date];
+  const regular = P.shiftOn({...g,overrides:{}},date);
+  if (current==="LEAVE") return {g,regular,code:""};
+  if (current || !regular || regular==="OFF") return null;
+  return {g,regular,code:"LEAVE"};
 }
 function editOverride(group) {
-  const date = ui.day, g = data.shifts?.[group];
-  if (!g || !P.validDate(date)) return;
-  editing = {type:"override",group,date};
-  const regular = P.shiftOn({...g,overrides:{}},date);
-  const choices = [...new Set([...dutyChoices,regular,g.overrides[date]])].filter(Boolean).map(v=>
-    `<option value="${v}"${g.overrides[date]===v?" selected":""}>${dutyName(v)}</option>`).join("");
+  const date = ui.day, action = leaveAction(group,date);
+  if (!action) return;
+  const {regular,code} = action, adding = code==="LEAVE";
+  const label = adding?"연차 등록":"연차 취소";
+  editing = {type:"override",group,date,code};
   openForm(group+" · "+human(date),
-    `<label>이날의 근무<select name="code"><option value="">반복 순서대로 (${P.shiftLabels[regular]})</option>${choices}</select></label>
-    <p class="hint">이날만 바뀌고 다음 날부터는 원래 순서가 이어져요.</p>`);
+    `<div class="between"><strong>기존 근무</strong>${shiftBadge(adding?regular:"LEAVE",true)}</div>
+      <div class="between"><strong>변경 후</strong>${shiftBadge(adding?"LEAVE":regular,true)}</div>
+      <p class="hint">이날의 연차만 변경되며 기본 교대 근무 순서는 유지돼요.</p>
+      <input type="hidden" name="code" value="${code}">`,"",label);
 }
 function editCover() {
   editing = {type:"coverPhoto",photo:data.coverPhoto || ""};
   openForm("공유 홈 사진",`
     <label>사진 보관함에서 선택<input type="file" id="coverFile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,.heic,.heif"></label>
-    <p class="hint">10MB 이하의 사진을 줄여 저장해요. 두 사람의 홈에 함께 표시되며 화면에 맞게 일부가 잘려요.</p>
+    <p class="hint">10MB 이하의 사진을 줄여 저장해요. 두 사람의 홈에 함께 표시되며 사진 비율을 유지해 전체를 보여줘요.</p>
     <div id="preview" role="status">${photoView()}</div>`);
 }
 function photoView() {
@@ -468,7 +442,6 @@ function finish(message) {
 function ask(action) {
   confirmation = action;
   const caption =
-    action==="clearShift" ? editing.group+" 근무 설정과 날짜별 변경을 모두 삭제할까요?" :
     action==="unphoto" ? "이 기록에서 사진을 뺄까요?" :
     (action==="clear"?"기념일을":editing.type==="reflection"?"월간 회고를":labels[editing.type]+"을")+" 삭제할까요?";
   $("#entry").hidden = true;
@@ -493,7 +466,6 @@ function resetViews() {
 }
 function confirmAction() {
   const {type,id,month} = editing;
-  if (confirmation==="clearShift") return commit(P.withGroup(data,editing.group,undefined),"근무 설정을 삭제했어요.");
   if (confirmation==="unphoto") {
     back();
     editing.photo="";
@@ -514,16 +486,14 @@ function submitEntry(values) {
     if (editing.photo) next.coverPhoto = editing.photo;
     else delete next.coverPhoto;
     commit(next);
-  } else if (type==="shifts") {
-    if (!previewShift(values)) return showError("기준일과 반복 순서를 확인해 주세요.");
-    commit(P.withGroup(data,editing.group,shiftDraft(values)),"근무표를 저장했어요.",()=>{ui.showShifts=true;});
   } else if (type==="override") {
-    const {group,date} = editing, g = data.shifts[group], code = values.get("code");
-    const overrides = {...g.overrides};
+    const {group,date,code} = editing, action = leaveAction(group,date);
+    if (!action || action.code!==code || values.get("code")!==code)
+      return showError("연차 등록 또는 취소만 가능해요.");
+    const overrides = {...action.g.overrides};
     if (code==="") delete overrides[date];
-    else if (Object.hasOwn(P.shiftLabels,code)) overrides[date] = code;
-    else return showError("근무를 선택해 주세요.");
-    commit(P.withGroup(data,group,{...g,overrides}));
+    else overrides[date] = "LEAVE";
+    commit(P.withGroup(data,group,{...action.g,overrides}),code==="LEAVE"?"연차를 등록했어요.":"연차를 취소했어요.");
   } else if (type==="settings" || type==="anniversary") {
     commit({...data,anniversary:val("anniversary")});
   } else if (type==="reflection") {
@@ -570,14 +540,13 @@ function action(key,arg) {
       $("#preview").innerHTML = photoView();
       $("#coverFile").focus();
       return;
-    case "shift": return editShift(arg);
     case "override": return editOverride(arg);
     case "showShifts": ui.showShifts = !ui.showShifts; break;
     case "add": return edit(arg);
     case "edit": return edit(...arg.split(":"));
     case "reflection": return editReflection();
     case "cancel": return close();
-    case "delete": case "clearShift": case "clear": return ask(key);
+    case "delete": case "clear": return ask(key);
     case "confirm": return confirmAction();
     case "back": return back();
     case "unphoto": return ask(key);
@@ -643,10 +612,6 @@ dialog.addEventListener("change",e=>{
   if (e.target.id==="coverFile" && editing?.type==="coverPhoto" && !pending) choosePhoto(e.target.files[0]);
 });
 dialog.addEventListener("input", e=>{
-  if (editing?.type==="shifts") {
-    dialog.querySelector(".error").textContent = "";
-    previewShift(new FormData(e.target.form));
-  }
   if (e.target.name==="value") {
     $("#progress").textContent=e.target.value+"%";
     e.target.setAttribute("aria-valuetext",e.target.value+"%");
@@ -852,6 +817,7 @@ function promptSync(title,detail="",actions=[]) {
 function summary(value,change) {
   if (!value) return "없음 / 삭제";
   if (change.type==="coverPhoto") return P.coverOK(value)?`<img src="${esc(value)}" alt="공유 홈 사진">`:"기본 그림";
+  if (change.type==="shiftLeave") return esc(change.group+" · "+change.date+" · "+(P.shiftLabels[value]||"기본 근무"));
   if (change.type==="shifts") {
     const overrides = Object.entries(value.overrides).sort().map(([d,v])=>d+" "+P.shiftLabels[v]);
     return [change.group+" · 기준일 "+value.anchor,value.sequence.join(","),...overrides].map(esc).join("\n");
@@ -868,6 +834,11 @@ function review(snapshot) {
   const change = Shared.rebase(pending.base,pending.next,snapshot.data);
   if (change.done) return saved(snapshot);
   live = {snapshot,change};
+  if (change.blocked) {
+    promptSync("근무표가 변경되었어요", "<p>다른 기기에서 근무표가 변경되어 연차만 안전하게 수정할 수 없어요. 최신 근무표에서 다시 선택해 주세요.</p>",
+      [["discard","최신 근무표 확인"],["logout","로그아웃"]]);
+    return;
+  }
   const detail = change.collision ?
     `<p><b>현재 공유 기록</b>\n${summary(change.theirs,change)}</p><p><b>내 변경</b>\n${summary(change.mine,change)}</p>
      <p>내 변경을 적용하면 위 공유 기록을 대체해요.</p>` :
@@ -923,6 +894,7 @@ issue.addEventListener("click",e=>{
   if (busy) return;
   if (choice==="retry") return save();
   if (choice==="apply") {
+    if (!live || live.change.blocked) return;
     if (live.change.collision && !window.confirm("현재 공유 기록 대신 내 변경을 저장할까요?")) return;
     pending = {...pending,base:live.snapshot.data,expected:live.snapshot.revision,next:live.change.merged};
     live = undefined;
