@@ -276,7 +276,7 @@ function editReflection() {
 function settings(type) {
   editing = {type};
   if (type==="settings") {
-    openForm("설정",`<p class="sharing-info">나 · Person ${slot}　파트너 · Person ${3-slot}<br>개인 목표를 포함한 모든 기록은 두 사람이 함께 보고 수정해요.</p>
+    openForm("설정",`<p class="sharing-info">공유 PIN으로 로그인 중이에요.<br>목표의 나·파트너 구분은 작성자가 직접 선택하며 모든 기록은 함께 보고 수정해요.</p>
       <p class="hint">이 기기의 실제 오늘(${P.today()})을 기준으로 계산해요. 새로고침하면 다시 로그인해야 해요.</p>
       ${field("함께하기 시작한 날 (선택)","anniversary",data.anniversary,'type="date" min="1900-01-01" max="2027-12-31"')}`,
       button("logout","로그아웃","action-link"));
@@ -548,7 +548,7 @@ function loginPage(message="",setup=false) {
   main.innerHTML = `<section class="signin panel"><h1>우리의 2027년</h1>
     <p class="hint">${setup ?
       "관리자에게 받은 일회용 코드를 입력하고 무작위 숫자 6자리를 정해 주세요. 날짜, 반복되거나 연속된 숫자는 피하세요." :
-      "두 사람 모두 PIN을 설정하면 로그인할 수 있어요. 새로고침하거나 앱을 다시 열면 다시 로그인해 주세요."}</p>
+      "등록된 공유 PIN 6자리로 로그인해 주세요. 두 사람의 기록은 함께 저장돼요."}</p>
     <form id="signin" autocomplete="off" class="fields">
     ${setup?'<label>일회용 설정 코드<input id="setupCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" pattern="[0-9a-f]{64}" required></label>':""}
     <label>${setup?"새 ":""}PIN 6자리<input id="pin" ${pinAttrs}></label>
@@ -586,7 +586,7 @@ function loginPage(message="",setup=false) {
       if (client!==api) return;
       if (setup) {
         stop()?.catch(()=>{});
-        return loginPage("PIN을 설정했어요. 두 사람 모두 설정한 뒤 로그인해 주세요.");
+        return loginPage("공유 PIN을 설정했어요. 이제 로그인해 주세요.");
       }
       expiryTimer = setTimeout(()=>{ if (client===api) denied(); },session.expires-Date.now());
       const snapshot = await client.read();
