@@ -1,0 +1,16 @@
+{
+  "name": "OUR 2027 · 둘이 쓰는 한 해",
+  "short_name": "OUR 2027",
+  "description": "두 사람의 연간 계획과 추억을 위한 공유 플래너",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fbf8f2",
+  "theme_color": "#fbf8f2",
+  "icons": [
+    {"src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml"}
+  ]
+}

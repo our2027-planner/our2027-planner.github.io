@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#fbf8f2">
+  <meta name="description" content="두 사람이 함께 쓰는 2027년의 목표, 일정과 추억.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src https://lfhtgtyxbvrtwlxjlzpd.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <title>홈 · OUR 2027</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="manifest" href="app.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="model.js"></script>
+  <script defer src="config.js"></script>
+  <script defer src="sync.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+  <header><div class="wrap head">
+    <a class="brand" href="#home" aria-label="OUR 2027 홈"><img src="assets/mark.svg" alt="">OUR <i>2027</i></a>
+    <div id="account" class="tools" hidden>
+      <button type="button" class="logout" data-action="logout"><span></span>로그아웃</button>
+      <button type="button" class="icon-btn" data-action="settings" aria-label="설정" id="settings"></button>
+    </div>
+  </div></header>
+  <div class="wrap" id="notice" role="status"></div>
+  <main class="wrap" id="main" tabindex="-1"><noscript>이 앱은 자바스크립트가 필요합니다.</noscript></main>
+  <nav hidden aria-label="주 메뉴"><div id="tabs"></div></nav>
+  <dialog id="editor" aria-labelledby="dialogTitle"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
