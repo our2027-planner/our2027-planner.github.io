@@ -23,6 +23,21 @@ const Shared = (() => {
     return result;
   }
 
+  function documentBytes(payload) {
+    // PostgreSQL's jsonb::text adds one space after each comma and colon.
+    // Count structural separators only, never punctuation in user text.
+    let spaces = 0;
+    const json = JSON.stringify(payload,(_,value)=>{
+      if (value && typeof value==="object") {
+        const array = Array.isArray(value);
+        const size = array ? value.length : Object.keys(value).length;
+        spaces += Math.max(0,size-1) + (array ? 0 : size);
+      }
+      return value;
+    });
+    return new Blob([json]).size + spaces;
+  }
+
   function client(config, location, secure, send = fetch) {
     if (!approved(config,location,secure)) fail("config");
     let token, expires, slot, stopped = false;
@@ -95,7 +110,7 @@ const Shared = (() => {
       async write(expected,doc) {
         checkSession();
         const payload = translate(doc,slot,true);
-        if (new Blob([JSON.stringify(payload)]).size > 8*1024*1024) fail("invalid");
+        if (documentBytes(payload) > 8*1024*1024) fail("invalid");
         const r = await rpc("save",{expected,payload,expected_slot:slot});
         if (r.revision!==expected+1) fail("denied");
         return r.revision;
@@ -116,14 +131,20 @@ const Shared = (() => {
     Object.keys(a).length===Object.keys(b).length &&
     Object.keys(a).every(k=>Object.hasOwn(b,k) && same(a[k],b[k])));
   function rebase(base, draft, latest) {
-    for (const type of ["goals","bucket","events","memories","reflections","anniversary"]) {
+    for (const type of ["goals","bucket","events","memories","reflections","anniversary","coverPhoto","shifts"]) {
       if (base[type]===draft[type]) continue;
-      let before, mine, theirs, merged;
-      if (type==="anniversary") {
-        [before,mine,theirs] = [base,draft,latest].map(doc=>doc.anniversary);
-        merged = {...latest,anniversary:mine};
+      let before, mine, theirs, merged, group;
+      if (type==="anniversary" || type==="coverPhoto") {
+        [before,mine,theirs] = [base,draft,latest].map(doc=>doc[type]);
+        merged = {...latest,[type]:mine};
+        if (mine===undefined) delete merged[type];
+      } else if (type==="shifts") {
+        group = Planner.groups.find(k=>!same(base.shifts?.[k],draft.shifts?.[k]));
+        if (!group) continue;
+        [before,mine,theirs] = [base,draft,latest].map(doc=>doc.shifts?.[group]);
+        merged = Planner.withGroup(latest,group,mine);
       } else if (type==="reflections") {
-        const month = Array.from({length:12},(_,i)=>i+1).find(i=>!same(base[type][i],draft[type][i]));
+        const month = Object.keys({...base[type],...draft[type]}).find(i=>!same(base[type][i],draft[type][i]));
         if (!month) continue;
         [before,mine,theirs] = [base,draft,latest].map(doc=>doc[type][month]);
         merged = Planner.reflect(latest,month,mine);
@@ -145,7 +166,7 @@ const Shared = (() => {
         }
       }
       if (same(mine,theirs)) return {done:true};
-      return {type,mine,theirs,merged,collision:!same(before,theirs)};
+      return {type,group,mine,theirs,merged,collision:!same(before,theirs)};
     }
     return {done:true};
   }

@@ -34,17 +34,17 @@ const promptNames = {best:"가장 기억에 남는 순간", thanks:"서로에게
 const number = (date, start=5) => Number(date.slice(start,start+2));
 const weekday = date => new Date(date+"T00:00:00Z").getUTCDay();
 const dayName = date => "일월화수목금토"[weekday(date)]+"요일";
-const human = date => `${number(date)}월 ${number(date,8)}일 ${dayName(date)}`;
+const human = date => `${date.slice(0,4)}년 ${number(date)}월 ${number(date,8)}일 ${dayName(date)}`;
 const hour = time => !time ? "하루 종일" : `${Number(time.slice(0,2))<12?"오전":"오후"} ${Number(time.slice(0,2))%12||12}:${time.slice(3)}`;
 const ref = () => P.reference(data);
-const base = () => P.clampYear(ref());
+const base = () => P.clampDate(ref());
 const route = () => Object.hasOwn(tabs, location.hash.slice(1)) ? location.hash.slice(1) : "home";
 let data, revision, slot, identity, api, pending, live;
 let unlocked = false, busy = false, suspended = false, resumeNeeded = false;
 const ui = {
   goals:{owner:"전체",state:"전체",category:"전체"},
   bucket:{owner:"전체",state:"전체",category:"전체"},
-  month:1, day:"", journal:"기록", reflectionMonth:1
+  month:"", day:"", showShifts:true, journal:"기록", reflectionMonth:""
 };
 let toastTimer;
 function toast(message) {
@@ -74,7 +74,7 @@ function eventRow(x) {
   const left = P.diff(x.date,ref());
   const badge = left < 0 ? "" : `<span class="dday">${left?"D-"+left:"D-DAY"}</span>`;
   return button("edit",`<span class="date-tile">${number(x.date)}월<b>${number(x.date,8)}</b></span>
-    <span class="grow"><strong>${esc(x.title)}</strong><span class="sub">${dayName(x.date)} · ${hour(x.time)}</span></span>${badge}`,
+    <span class="grow"><strong>${esc(x.title)}</strong><span class="sub">${x.date.slice(0,4)}년 ${dayName(x.date)} · ${hour(x.time)}</span></span>${badge}`,
     "row event","events:"+x.id);
 }
 function section(tab,title,body) {
@@ -85,12 +85,14 @@ function home() {
   const goals = P.filter(data.goals).sort((a,b)=>Number(P.completed(a))-Number(P.completed(b))).slice(0,3);
   const events = P.upcoming(data,d).slice(0,3);
   const stat = (symbol,label,value,tint) => `<span class="stat-icon ${tint}">${icon(symbol,24)}</span><span><span class="stat-label">${label}</span><b>${value}</b></span>${icon("right",17)}`;
-  return `<section class="hero">
-    <div class="scene"></div>
+  const cover = P.coverOK(data.coverPhoto);
+  return `<section class="hero${cover?" custom-cover":""}">
+    ${cover?`<img class="cover" src="${esc(data.coverPhoto)}" alt="">`:'<div class="scene"></div>'}
+    ${button("cover",icon("camera",17)+(cover?"사진 변경":"사진 선택"),"cover-edit","","공유 홈 사진 "+(cover?"변경":"선택"))}
     <div class="hero-content">
-      ${button("settings",icon("calendar",16)+d.slice(0,4)+"년 "+human(d),"hero-date","","기준일 "+d+" 설정")}
-      <h1 tabindex="-1">우리의 <em>2027</em>년<svg viewBox="0 0 45 41" aria-hidden="true"><path d="M7 34C6 29-4 12 4 8S17 18 17 18C18 6 34-3 35 10S17 32 7 34Z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></h1>
-      <div class="year"><div class="between"><span>한 해의 진행률</span><b>${percent}%</b></div>${bar(percent)}</div>
+      ${button("settings",icon("calendar",16)+human(d),"hero-date","","기준일 "+d+" 설정")}
+      <h1 tabindex="-1" aria-label="우리의 2027년">우리의 <em>2027</em>년<svg viewBox="0 0 45 41" aria-hidden="true"><path d="M7 34C6 29-4 12 4 8S17 18 17 18C18 6 34-3 35 10S17 32 7 34Z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></h1>
+      <div class="year" role="progressbar" aria-label="한 해의 진행률" aria-valuenow="${percent}"><div class="between"><span>한 해의 진행률</span><b>${percent}%</b></div>${bar(percent)}</div>
     </div>
   </section>
   <div class="stats">
@@ -132,29 +134,76 @@ function collection(type) {
     </section>`;
 }
 function monthNav(key,month) {
+  const year = Number(month.slice(0,4));
+  const years = Array.from({length:201},(_,i)=>1900+i).map(y=>
+    `<option value="${y}"${year===y?" selected":""}>${y}년</option>`).join("");
   return `<div class="month-nav">
-    <button class="icon-btn" data-action="${key}" data-arg="-1" aria-label="이전 달" ${month===1?"disabled":""}>${icon("left")}</button>
-    <h2 aria-live="polite">2027년 ${month}월</h2>
-    <button class="icon-btn" data-action="${key}" data-arg="1" aria-label="다음 달" ${month===12?"disabled":""}>${icon("right")}</button>
+    <button class="icon-btn" data-action="${key}" data-arg="-1" aria-label="이전 달" ${month===P.minDate.slice(0,7)?"disabled":""}>${icon("left")}</button>
+    <h2 aria-live="polite"><select id="${key}Year" aria-label="${key==="month"?"캘린더":"회고"} 연도">${years}</select> ${number(month)}월</h2>
+    <button class="icon-btn" data-action="${key}" data-arg="1" aria-label="다음 달" ${month===P.maxDate.slice(0,7)?"disabled":""}>${icon("right")}</button>
+  </div>`;
+}
+const dutyChoices = ["A","B","C","OFF","LEAVE"];
+const dutyName = code => code===P.shiftLabels[code] ? code : code+" "+P.shiftLabels[code];
+function shiftBadge(code,detail=false) {
+  if (!code) return `<span class="duty unset-duty">${detail?"미설정":"–"}</span>`;
+  return `<span class="duty duty-${code}">${detail?dutyName(code):P.shiftLabels[code]}</span>`;
+}
+function shiftSettings() {
+  const active = !!data.shifts;
+  const legend = dutyChoices.map(code=>shiftBadge(code)).join("");
+  return `<div class="shift-tools">
+    <div class="group-buttons" role="group" aria-label="근무표 설정">${P.groups.map(key=>button("shift",
+      icon(data.shifts?.[key]?"edit":"plus",15)+key+(data.shifts?.[key]?" 수정":" 설정"),"secondary",key,
+      key+" 근무 "+(data.shifts?.[key]?"수정":"설정"))).join("")}
+      ${active?`<button type="button" class="light" data-action="showShifts" data-arg="" aria-label="근무 표시" aria-pressed="${ui.showShifts}">${ui.showShifts?"근무 숨기기":"근무 보기"}</button>`:""}
+    </div>
+    ${!active?'<p class="hint">근무표가 비어 있어요. 조별로 기준일과 반복 순서를 설정해 주세요.</p>':
+      ui.showShifts?`<div class="shift-key">${legend}</div>
+        <p class="shift-guide">위 2조 · 아래 3조${P.groups.every(k=>data.shifts[k])?' · <span class="both-off">함께 휴무</span>':' · – 미설정'}</p>`:""}
+  </div>`;
+}
+function duties(date) {
+  const codes = P.groups.map(k=>P.shiftOn(data.shifts[k],date));
+  const off = codes.every(v=>v==="OFF" || v==="LEAVE");
+  const label = codes.map((v,i)=>P.groups[i]+" "+(P.shiftLabels[v]||"미설정")).join(", ");
+  return {codes,off,label:label+(off?", 함께 휴무":"")};
+}
+function shiftDetail(date) {
+  const {codes,off} = duties(date);
+  return `<div class="shift-detail" aria-live="polite">
+    ${off?'<strong class="both-off">함께 휴무</strong>':""}
+    ${P.groups.map((key,i)=>{
+      const g = data.shifts[key], exception = g?.overrides[date];
+      return `<div class="between"><strong>${key}</strong>${shiftBadge(codes[i],true)}
+        ${button(g?"override":"shift",g?(exception?"변경일 수정":"이날 변경"):"근무 설정","light",key,
+          key+(g?" "+human(date)+" 근무 변경":" 근무 설정"))}</div>`;
+    }).join("")}
   </div>`;
 }
 function calendar() {
   const {month,day} = ui, events = P.ordered(P.inMonth(data.events,month));
   const subset = day ? events.filter(x=>x.date===day) : events;
+  const visible = ui.showShifts && !!data.shifts;
   let days = "<span></span>".repeat(weekday(P.dateKey(month,1)));
-  for (let i=1;i<=new Date(Date.UTC(2027,month,0)).getUTCDate();i++) {
+  const lastDay = new Date(Date.UTC(Number(month.slice(0,4)),number(month),0)).getUTCDate();
+  for (let i=1;i<=lastDay;i++) {
     const d = P.dateKey(month,i), n = events.filter(x=>x.date===d).length;
-    days += `<button class="day${d===ref()?" today":""}" data-action="day" data-arg="${d}" aria-pressed="${day===d}"
-      aria-label="${human(d)}${d===ref()?", 기준일":""}, 일정 ${n}개">${i}<span>${"<i></i>".repeat(Math.min(n,3))}</span></button>`;
+    const shifts = visible ? duties(d) : null;
+    const badges = shifts ? shifts.codes.map(v=>shiftBadge(v)).join("") : "";
+    days += `<button class="day${d===ref()?" today":""}${shifts?.off?" both-off":""}" data-action="day" data-arg="${d}" aria-pressed="${day===d}"
+      aria-label="${human(d)}${d===ref()?", 기준일":""}, 일정 ${n}개${shifts?", "+shifts.label:""}">${i}${badges}<span class="dots">${"<i></i>".repeat(Math.min(n,3))}</span></button>`;
   }
-  const jump = P.inYear(ref()) ? button("today",data.date?"기준일":"오늘","light") : "";
+  const jump = P.validDate(ref()) ? button("today",data.date?"기준일":"오늘","light") : "";
   return pageHead("캘린더",`<div class="tools">${jump}${addBtn("events","일정 추가")}</div>`) +
     `<div class="columns calendar">
     <section class="panel">${monthNav("month",month)}
-      <div class="grid-days">${[..."일월화수목금토"].map(d=>`<b>${d}</b>`).join("")}${days}</div>
+      ${shiftSettings()}
+      <div class="grid-days${visible?" with-shifts":""}">${[..."일월화수목금토"].map(d=>`<b>${d}</b>`).join("")}${days}</div>
     </section>
-    <section class="panel overview"><div class="between"><h2 aria-live="polite">${day?human(day):month+"월 일정"} <small>${subset.length}</small></h2>
+    <section class="panel overview"><div class="between"><h2 aria-live="polite">${day?human(day):number(month)+"월 일정"} <small>${subset.length}</small></h2>
       ${day?button("day","월 전체","light"):""}</div>
+      ${day && visible?shiftDetail(day):""}
       ${subset.map(eventRow).join("") || empty("등록된 일정이 없어요.",addBtn("events","일정 추가"))}
     </section></div>`;
 }
@@ -166,19 +215,21 @@ function journal() {
   </article>`).join("") || empty("첫 추억을 남겨 보세요.","오래 기억하고 싶은 하루를 적어 두세요.")}</div>`;
 }
 function reflection() {
-  const m = ui.reflectionMonth, entry = data.reflections[m];
+  const m = ui.reflectionMonth, entry = data.reflections[P.reflectionKey(m)];
   return `<section class="panel reflection">${monthNav("reflectionMonth",m)}
     ${entry ? Object.keys(promptNames).map(k=>`<h3>${promptNames[k]}</h3><p class="prose">${esc(entry[k])||"아직 적지 않았어요."}</p>`).join("") :
-      empty(m+"월의 이야기를 돌아볼까요?","기억에 남는 순간과 고마웠던 일을 적어 보세요.")}
+      empty(number(m)+"월의 이야기를 돌아볼까요?","기억에 남는 순간과 고마웠던 일을 적어 보세요.")}
     ${button("reflection",icon("edit",17)+(entry?"회고 수정":"회고 쓰기"),"primary")}</section>`;
 }
 function recap() {
   const t = P.totals(data);
-  const counters = [["달성한 목표",t.goalsDone+"개"],["이룬 버킷리스트",t.bucketDone+"개"],["남긴 추억",t.memories+"편"],["월간 회고",t.months+"편"]];
+  const memories = data.memories.filter(x=>x.date.startsWith("2027-"));
+  const months = Object.keys(data.reflections).filter(key=>!key.includes("-")).length;
+  const counters = [["달성한 목표",t.goalsDone+"개"],["이룬 버킷리스트",t.bucketDone+"개"],["남긴 추억",memories.length+"편"],["월간 회고",months+"편"]];
   const wins = [...P.filter(data.goals,"완료"), ...P.filter(data.bucket,"완료")];
   const timeline = Array.from({length:12},(_,i)=>{
     const m = i+1, r = data.reflections[m];
-    const entries = P.inMonth(data.memories,m).sort((a,b)=>a.date.localeCompare(b.date));
+    const entries = P.inMonth(memories,"2027-"+P.pad(m)).sort((a,b)=>a.date.localeCompare(b.date));
     if (!r && !entries.length) return "";
     return `<details><summary>${m}월 · 추억 ${entries.length}편${r?" · 월간 회고":""}</summary>
       ${entries.map(x=>`<p class="prose"><b>${number(x.date,8)}일</b>　${esc(x.text)}</p>`).join("")}
@@ -215,7 +266,8 @@ function render(focusPage=false) {
   }
 }
 
-const dateAttrs = 'type="date" min="2027-01-01" max="2027-12-31"';
+const dateAttrs = `type="date" min="${P.minDate}" max="${P.maxDate}"`;
+const calendarDate = () => ui.day || (ui.month===base().slice(0,7)?base():P.dateKey(ui.month,1));
 const field = (label,name,val,attrs="") => `<label>${label}<input name="${name}" value="${esc(val)}" ${attrs}></label>`;
 const area = (label,name,val,attrs="") => `<label>${label}<textarea name="${name}" rows="${name==="text"?5:3}" maxlength="1200" ${attrs}>${esc(val)}</textarea></label>`;
 const select = (label,name,items,value) => `<label>${label}<select name="${name}">${options(items,value)}</select></label>`;
@@ -254,7 +306,7 @@ function edit(type,id) {
     if (id) extra = button("archive",icon(x.archived?"undo":"archive",17)+(x.archived?"복원":"보관"),"action-link",type+":"+id);
   } else {
     const date = x.date || (type==="events" && route()==="calendar" ?
-      ui.day || (ui.month===number(base())?base():P.dateKey(ui.month,1)) : base());
+      calendarDate() : base());
     body += '<div class="pair">'+field("날짜","date",date,dateAttrs+" required")+
       (type==="events"?field("시간 (선택)","time",x.time,'type="time"'):"")+'</div>';
     if (id) extra = button("delete",icon("trash",17)+"삭제","action-link");
@@ -268,9 +320,9 @@ function edit(type,id) {
   openForm(labels[type]+(id?" 수정":" 추가"),body,extra);
 }
 function editReflection() {
-  const month = ui.reflectionMonth, x = data.reflections[month];
+  const month = P.reflectionKey(ui.reflectionMonth), x = data.reflections[month];
   editing = {type:"reflection", month};
-  openForm(month+"월 회고",Object.keys(promptNames).map(k=>area(promptNames[k],k,x?.[k])).join(""),
+  openForm(ui.reflectionMonth.slice(0,4)+"년 "+number(ui.reflectionMonth)+"월 회고",Object.keys(promptNames).map(k=>area(promptNames[k],k,x?.[k])).join(""),
     x?button("delete",icon("trash",17)+"삭제","action-link"):"");
 }
 function settings(type) {
@@ -278,33 +330,100 @@ function settings(type) {
   if (type==="settings") {
     openForm("설정",`<p class="sharing-info">공유 PIN으로 로그인 중이에요.<br>목표의 나·파트너 구분은 작성자가 직접 선택하며 모든 기록은 함께 보고 수정해요.</p>
       <p class="hint">이 기기의 실제 오늘(${P.today()})을 기준으로 계산해요. 새로고침하면 다시 로그인해야 해요.</p>
-      ${field("함께하기 시작한 날 (선택)","anniversary",data.anniversary,'type="date" min="1900-01-01" max="2027-12-31"')}`,
+      ${field("함께하기 시작한 날 (선택)","anniversary",data.anniversary,dateAttrs)}`,
       button("logout","로그아웃","action-link"));
   } else {
-    openForm("기념일 설정",field("함께하기 시작한 날","anniversary",data.anniversary,'type="date" min="1900-01-01" max="2027-12-31" required')+
+    openForm("기념일 설정",field("함께하기 시작한 날","anniversary",data.anniversary,dateAttrs+" required")+
       `<p class="hint">첫날을 D+1로 계산해요. 기준일(${ref()})보다 뒤인 날은 남은 일수로 표시해요.</p>`,
       data.anniversary?button("clear",icon("trash",17)+"삭제","action-link"):"");
   }
 }
+function shiftDraft(values) {
+  const anchor = values.get("anchor"), sequence = P.parseCycle(values.get("sequence"));
+  const overrides = data.shifts?.[editing.group]?.overrides || {};
+  return {anchor,sequence,overrides};
+}
+function previewShift(values) {
+  const g = shiftDraft(values);
+  const preview = dialog.querySelector("#shiftPreview");
+  if (!P.validGroup(g)) {
+    preview.textContent = !P.validDate(g.anchor) ? "1900~2100년 사이의 기준일을 선택해 주세요." :
+      "A, B, C, OFF를 쉼표로 구분해 1~"+P.maxCycle+"일분 입력해 주세요.";
+    return false;
+  }
+  const days = [];
+  for (let i=0;i<7;i++) {
+    const d = new Date(g.anchor+"T00:00:00Z");
+    d.setUTCDate(d.getUTCDate()+i);
+    const date = d.toISOString().slice(0,10);
+    if (!P.validDate(date)) break;
+    days.push(`<li>${number(date)}/${number(date,8)}${shiftBadge(P.shiftOn(g,date),true)}${g.overrides[date]?"변경일":""}</li>`);
+  }
+  preview.innerHTML = `<strong>${g.sequence.length}일 주기 · 기준일부터 미리보기</strong><ul>${days.join("")}</ul>`;
+  return true;
+}
+function editShift(group) {
+  if (!P.groups.includes(group)) return;
+  const g = data.shifts?.[group];
+  editing = {type:"shifts",group};
+  const count = Object.keys(g?.overrides || {}).length;
+  openForm(group+" 근무 설정",
+    field("기준일 (반복 첫날)","anchor",g?.anchor || calendarDate(),dateAttrs+" required")+
+    field("반복 순서","sequence",g?.sequence.join(","),'required maxlength="320" spellcheck="false" autocapitalize="characters" placeholder="예시 A,B,C,OFF"')+
+    `<p class="hint">A · B · C · OFF (휴) · 연차는 날짜별로만 설정해요.<br>쉼표로 구분해 최대 ${P.maxCycle}일분을 입력하세요. 기준일 전후로 반복해요.</p>
+     ${count?`<p class="hint">따로 변경한 ${count}일은 그대로 유지돼요. 날짜를 눌러 수정할 수 있어요.</p>`:""}
+     <div id="shiftPreview" role="status"></div>`,
+    g?button("clearShift","조 설정 삭제","action-link"):"");
+  previewShift(new FormData($("#entry")));
+}
+function editOverride(group) {
+  const date = ui.day, g = data.shifts?.[group];
+  if (!g || !P.validDate(date)) return;
+  editing = {type:"override",group,date};
+  const regular = P.shiftOn({...g,overrides:{}},date);
+  const choices = [...new Set([...dutyChoices,regular,g.overrides[date]])].filter(Boolean).map(v=>
+    `<option value="${v}"${g.overrides[date]===v?" selected":""}>${dutyName(v)}</option>`).join("");
+  openForm(group+" · "+human(date),
+    `<label>이날의 근무<select name="code"><option value="">반복 순서대로 (${P.shiftLabels[regular]})</option>${choices}</select></label>
+    <p class="hint">이날만 바뀌고 다음 날부터는 원래 순서가 이어져요.</p>`);
+}
+function editCover() {
+  editing = {type:"coverPhoto",photo:data.coverPhoto || ""};
+  openForm("공유 홈 사진",`
+    <label>사진 보관함에서 선택<input type="file" id="coverFile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,.heic,.heif"></label>
+    <p class="hint">10MB 이하의 사진을 줄여 저장해요. 두 사람의 홈에 함께 표시되며 화면에 맞게 일부가 잘려요.</p>
+    <div id="preview" role="status">${photoView()}</div>`);
+}
 function photoView() {
+  if (editing.type==="coverPhoto") {
+    return P.coverOK(editing.photo) ?
+      `<img src="${esc(editing.photo)}" alt="홈 사진 미리보기">${button("resetCover","기본 그림으로 변경","light")}` :
+      '<img src="assets/evening.svg" alt="기본 그림 미리보기"><p class="hint">저장하면 기본 그림이 표시돼요.</p>';
+  }
   return editing.photo ? `<img src="${editing.photo}" alt="첨부 사진 미리보기">${button("unphoto","사진 빼기","light")}` : "";
 }
 async function choosePhoto(file) {
   if (!file) return;
   const token = ++photoToken;
+  const cover = editing.type==="coverPhoto";
+  const validImage = cover ? P.coverOK : P.photoOK;
   const submit = dialog.querySelector("[type=submit]");
   dialog.querySelectorAll(".action-link").forEach(b=>b.disabled=true);
   submit.disabled = true;
   dialog.querySelector(".error").textContent = "";
-  $("#preview").textContent = "사진을 줄이고 있어요…";
+  dialog.querySelector("#preview").textContent = "사진을 줄이고 있어요…";
   let url;
   try {
-    if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size>10*1024*1024) throw Error();
+    const standard = ["image/jpeg","image/png","image/webp"].includes(file.type);
+    const mobile = ["image/heic","image/heif","image/avif"].includes(file.type) ||
+      (!file.type && /\.(heic|heif|avif|jpe?g|png|webp)$/i.test(file.name));
+    if ((!standard && !(cover && mobile)) || file.size>10*1024*1024) throw Error();
     const image = new Image();
     url = URL.createObjectURL(file);
     image.src = url;
     await image.decode();
     if (token !== photoToken) return;
+    if (!image.naturalWidth || !image.naturalHeight) throw Error();
     const canvas = document.createElement("canvas");
     const ratio = Math.min(1,1024/Math.max(image.naturalWidth,image.naturalHeight));
     canvas.width = Math.max(1,Math.round(image.naturalWidth*ratio));
@@ -316,17 +435,19 @@ async function choosePhoto(file) {
     let result;
     for (const quality of [.82,.67,.5,.35]) {
       result = canvas.toDataURL("image/jpeg",quality);
-      if (result && P.photoOK(result)) break;
+      if (result && validImage(result)) break;
     }
-    if (!result || !P.photoOK(result)) throw Error();
+    if (!result || !validImage(result)) throw Error();
     editing.photo = result;
   } catch {
-    if (token === photoToken) showError("이 사진은 첨부할 수 없어요. 더 작은 JPG, PNG, WebP 파일을 선택해 주세요.");
+    if (token === photoToken) showError(cover ?
+      "사진을 열거나 줄일 수 없어요. HEIC 등은 기기에 따라 지원되지 않아요. 10MB 이하의 더 작은 JPG 또는 PNG를 선택해 주세요." :
+      "이 사진은 첨부할 수 없어요. 더 작은 JPG, PNG, WebP 파일을 선택해 주세요.");
   } finally {
     if (url) URL.revokeObjectURL(url);
     if (token === photoToken) {
       dialog.querySelector("#preview").innerHTML = photoView();
-      dialog.querySelector("#photoFile").value = "";
+      dialog.querySelector(cover?"#coverFile":"#photoFile").value = "";
       submit.disabled = false;
       dialog.querySelectorAll(".action-link").forEach(b=>b.disabled=false);
     }
@@ -347,6 +468,7 @@ function finish(message) {
 function ask(action) {
   confirmation = action;
   const caption =
+    action==="clearShift" ? editing.group+" 근무 설정과 날짜별 변경을 모두 삭제할까요?" :
     action==="unphoto" ? "이 기록에서 사진을 뺄까요?" :
     (action==="clear"?"기념일을":editing.type==="reflection"?"월간 회고를":labels[editing.type]+"을")+" 삭제할까요?";
   $("#entry").hidden = true;
@@ -363,13 +485,15 @@ function back() {
   confirmation = null;
 }
 function resetViews() {
-  ui.month = ui.reflectionMonth = number(base());
+  ui.month = ui.reflectionMonth = base().slice(0,7);
   ui.day = "";
+  ui.showShifts = true;
   ui.journal = "기록";
   for (const t of ["goals","bucket"]) ui[t] = {owner:"전체",state:"전체",category:"전체"};
 }
 function confirmAction() {
   const {type,id,month} = editing;
+  if (confirmation==="clearShift") return commit(P.withGroup(data,editing.group,undefined),"근무 설정을 삭제했어요.");
   if (confirmation==="unphoto") {
     back();
     editing.photo="";
@@ -384,7 +508,23 @@ function confirmAction() {
 function submitEntry(values) {
   const {type,id,month} = editing;
   const val = k => (values.get(k)||"").trim();
-  if (type==="settings" || type==="anniversary") {
+  if (type==="coverPhoto") {
+    if (editing.photo===(data.coverPhoto || "")) return close();
+    const next = {...data};
+    if (editing.photo) next.coverPhoto = editing.photo;
+    else delete next.coverPhoto;
+    commit(next);
+  } else if (type==="shifts") {
+    if (!previewShift(values)) return showError("기준일과 반복 순서를 확인해 주세요.");
+    commit(P.withGroup(data,editing.group,shiftDraft(values)),"근무표를 저장했어요.",()=>{ui.showShifts=true;});
+  } else if (type==="override") {
+    const {group,date} = editing, g = data.shifts[group], code = values.get("code");
+    const overrides = {...g.overrides};
+    if (code==="") delete overrides[date];
+    else if (Object.hasOwn(P.shiftLabels,code)) overrides[date] = code;
+    else return showError("근무를 선택해 주세요.");
+    commit(P.withGroup(data,group,{...g,overrides}));
+  } else if (type==="settings" || type==="anniversary") {
     commit({...data,anniversary:val("anniversary")});
   } else if (type==="reflection") {
     const entry = Object.fromEntries(Object.keys(promptNames).map(k=>[k,val(k)]));
@@ -405,7 +545,7 @@ function submitEntry(values) {
     }
     commit(P.upsert(data,type,item),"저장했어요.",()=>{
       if (type==="events") {
-        ui.month = number(item.date);
+        ui.month = item.date.slice(0,7);
         ui.day = route()==="calendar" ? item.date : "";
       }
       if (type==="goals" || type==="bucket") {
@@ -423,22 +563,37 @@ function action(key,arg) {
   switch (key) {
     case "logout": return logout();
     case "settings": case "anniversary": return settings(key);
+    case "cover": return editCover();
+    case "resetCover":
+      editing.photo = "";
+      dialog.querySelector(".error").textContent = "";
+      $("#preview").innerHTML = photoView();
+      $("#coverFile").focus();
+      return;
+    case "shift": return editShift(arg);
+    case "override": return editOverride(arg);
+    case "showShifts": ui.showShifts = !ui.showShifts; break;
     case "add": return edit(arg);
     case "edit": return edit(...arg.split(":"));
     case "reflection": return editReflection();
     case "cancel": return close();
-    case "delete": case "clear": return ask(key);
+    case "delete": case "clearShift": case "clear": return ask(key);
     case "confirm": return confirmAction();
     case "back": return back();
     case "unphoto": return ask(key);
     case "owner": case "state": ui[page][key]=arg; break;
     case "journal": ui.journal=arg; break;
     case "day": ui.day=ui.day===arg?"":arg; break;
-    case "today": ui.month=number(base()); ui.day=base(); break;
-    case "month": case "reflectionMonth":
-      ui[key] = Math.max(1,Math.min(12,ui[key]+Number(arg)));
+    case "today": ui.month=base().slice(0,7); ui.day=base(); break;
+    case "month": case "reflectionMonth": {
+      const next = new Date(P.dateKey(ui[key],1)+"T00:00:00Z");
+      next.setUTCMonth(next.getUTCMonth()+Number(arg));
+      const date = next.toISOString().slice(0,10);
+      if (!P.validDate(date)) return;
+      ui[key] = date.slice(0,7);
       if (key==="month") ui.day="";
       break;
+    }
     case "archive": case "toggle": {
       const [type,id] = arg.split(":");
       const old = data[type].find(x=>x.id===id);
@@ -454,11 +609,19 @@ document.addEventListener("click",e=>{
   const control = e.target.closest("[data-action]");
   if (control && !control.disabled) action(control.dataset.action,control.dataset.arg || "");
   const link = e.target.closest('a[href="#calendar"]');
-  if (link && route()==="home") { ui.month=number(P.upcoming(data,ref())[0]?.date||base()); ui.day=""; }
+  if (link && route()==="home") { ui.month=base().slice(0,7); ui.day=""; }
 });
 document.addEventListener("change",e=>{
   if (!unlocked || pending) return;
   const el = e.target;
+  if (el.id==="monthYear" || el.id==="reflectionMonthYear") {
+    const key = el.id.slice(0,-4), month = el.value+ui[key].slice(4);
+    if (!P.validDate(P.dateKey(month,1))) return;
+    ui[key] = month;
+    if (key==="month") ui.day="";
+    render();
+    $("#"+el.id).focus({preventScroll:true});
+  }
   if (el.id==="categoryFilter") {
     ui[route()].category=el.value; render(); $("#categoryFilter").focus({preventScroll:true});
   }
@@ -471,11 +634,19 @@ main.addEventListener("keydown",e=>{
   const date = new Date(e.target.dataset.arg+"T00:00:00Z");
   date.setUTCDate(date.getUTCDate()+moves[e.key]);
   const next = date.toISOString().slice(0,10);
-  if (!P.inYear(next)) return;
-  if (ui.month!==number(next)) { ui.month=number(next); ui.day=""; render(); }
+  if (!P.validDate(next)) return;
+  if (ui.month!==next.slice(0,7)) { ui.month=next.slice(0,7); ui.day=""; render(); }
   $(`[data-arg="${next}"]`).focus();
 });
+// The phone picker may return while this same form is detached for reauthentication.
+dialog.addEventListener("change",e=>{
+  if (e.target.id==="coverFile" && editing?.type==="coverPhoto" && !pending) choosePhoto(e.target.files[0]);
+});
 dialog.addEventListener("input", e=>{
+  if (editing?.type==="shifts") {
+    dialog.querySelector(".error").textContent = "";
+    previewShift(new FormData(e.target.form));
+  }
   if (e.target.name==="value") {
     $("#progress").textContent=e.target.value+"%";
     e.target.setAttribute("aria-valuetext",e.target.value+"%");
@@ -678,8 +849,13 @@ function promptSync(title,detail="",actions=[]) {
       `<button type="button" data-choice="${name}" class="${i===0?"primary":"secondary"}">${label}</button>`).join("")}</div>`;
   if (!issue.open) issue.showModal();
 }
-function summary(value) {
+function summary(value,change) {
   if (!value) return "없음 / 삭제";
+  if (change.type==="coverPhoto") return P.coverOK(value)?`<img src="${esc(value)}" alt="공유 홈 사진">`:"기본 그림";
+  if (change.type==="shifts") {
+    const overrides = Object.entries(value.overrides).sort().map(([d,v])=>d+" "+P.shiftLabels[v]);
+    return [change.group+" · 기준일 "+value.anchor,value.sequence.join(","),...overrides].map(esc).join("\n");
+  }
   if (typeof value==="string") return esc(value);
   const names = {title:"제목",value:"진행률",owner:"주인",category:"분야",archived:"보관",done:"완료",
     date:"날짜",time:"시간",note:"메모",text:"기록",...promptNames};
@@ -693,7 +869,7 @@ function review(snapshot) {
   if (change.done) return saved(snapshot);
   live = {snapshot,change};
   const detail = change.collision ?
-    `<p><b>현재 공유 기록</b>\n${summary(change.theirs)}</p><p><b>내 변경</b>\n${summary(change.mine)}</p>
+    `<p><b>현재 공유 기록</b>\n${summary(change.theirs,change)}</p><p><b>내 변경</b>\n${summary(change.mine,change)}</p>
      <p>내 변경을 적용하면 위 공유 기록을 대체해요.</p>` :
     "<p>다른 기록은 그대로 두고 내 변경만 다시 저장할 수 있어요.</p>";
   promptSync(change.collision?"같은 기록의 변경 충돌 · 미저장":"변경 내용 미저장",detail,
@@ -733,7 +909,7 @@ function save() {
       if (editing) actions.push(["edit","편집으로 돌아가기"]);
       actions.push(["discard","변경 버리기"],["logout","로그아웃"]);
       promptSync("저장 확인 실패 · 미저장",error.message==="invalid"?
-        "<p>형식이나 전체 용량을 확인하고 사진이나 내용을 줄여 주세요.</p>" :
+        "<p>사진을 포함한 전체 용량은 8 MiB까지예요. 입력 형식과 용량을 확인해 주세요.</p>" :
         "<p>연결을 확인해 주세요. 새로고침하면 입력 내용이 사라져요.</p>",actions);
       return;
     }
