@@ -257,7 +257,7 @@ function render(focusPage=false) {
   document.title = "2027 Plan";
   $("#tabs").innerHTML = Object.entries(tabs).map(([k,v])=>`<a href="#${k}" ${k===page?'aria-current="page"':""}>${icon(k,23)}${v}</a>`).join("");
   main.className = "wrap "+(page==="home"?"dashboard":"inner");
-  if (page!=="logs") logPage=undefined;
+  if (page!=="logs" && (logPage || peopleRequest)) clearLogView();
   main.innerHTML = page==="logs"?logView():page==="home"?home():page==="calendar"?calendar():page==="memories"?memories():collection(page);
   main.querySelectorAll("[data-width]").forEach(el=>el.style.width=Number(el.dataset.width)+"%");
   if (focusPage) {
@@ -371,9 +371,33 @@ function editCover() {
     <div id="preview" role="status">${photoView()}</div>`);
 }
 const logKinds = {reading:"독서 기록",workout:"운동 인증"};
-const people = ["사람 1","사람 2"];
+const genericPeople = ["사람 1","사람 2"];
+let people=genericPeople, peopleRequest;
+function setPeople(labels) {
+  people=labels;
+  // A draft may survive concealment. Keep its selection, clear its private text.
+  const options=dialog.querySelector('select[name="person"]')?.options;
+  if (options) people.forEach((label,i)=>options[i].textContent=label);
+}
+function clearLogView() {
+  logPage=peopleRequest=undefined;
+  setPeople(genericPeople);
+}
+async function loadPeople(client) {
+  const request=peopleRequest={};
+  try {
+    const labels=await client.logPeople();
+    if (request!==peopleRequest || api!==client || !unlocked || !labels) return;
+    setPeople(labels);
+    if (route()==="logs") render();
+  } catch (error) {
+    if (request===peopleRequest && api===client && unlocked && error.message==="denied") denied();
+    // Older installations have no label RPC. Records still work by number.
+  }
+}
 let logKind="reading", logPage;
 function logView() {
+  if (!peopleRequest) loadPeople(api);
   const period=ui.logMonth, kind=logKind, reading=kind==="reading";
   if (logPage?.period!==period || logPage.kind!==kind) {
     const page=logPage={period,kind};
@@ -400,12 +424,12 @@ function logView() {
   const {items,error}=logPage;
   const counts=items ? people.map((name,i)=>{
     const count=items.filter(x=>x.entry.person===i+1).length;
-    return name+" · "+count+(reading?"권":"회");
-  }).join("　") : "";
+    return `<span><bdi>${esc(name)}</bdi> · ${count}${reading?"권":"회"}</span>`;
+  }).join("") : "";
   const body=error ? empty("기록을 불러오지 못했어요.","연결을 확인한 뒤 새로고침해 주세요.") :
     !items ? '<p role="status">기록을 불러오고 있어요…</p>' :
     items.map(({entry:x,id})=>`<article class="panel log-card">
-      <div class="between"><span class="hint">${human(x.date)} · ${people[x.person-1]}</span>
+      <div class="between"><span class="hint">${human(x.date)} · <bdi>${esc(people[x.person-1])}</bdi></span>
       ${button("logEdit",icon("edit",16)+"수정","light",id)}</div>
       <h2>${esc(reading?x.title:x.exercise||"운동 인증")}</h2>
       ${reading ? (x.author?`<p class="hint">${esc(x.author)}</p>`:"") :
@@ -414,7 +438,7 @@ function logView() {
   return pageHead("독서 · 운동",button("logNew",icon("plus",17)+(reading?"완독 기록":"운동 인증"),"primary"))+
     segment("logKind",Object.values(logKinds),logKinds[kind],"기록 종류","owners")+
     monthNav("logMonth",period)+
-    `<div class="between summary"><span>${counts}</span>
+    `<div class="between summary"><div class="log-counts">${counts}</div>
       ${button("logReload","새로고침","light")}</div>`+body;
 }
 function logForm(id) {
@@ -424,7 +448,8 @@ function logForm(id) {
   editing={type:"log",kind:logKind,id:id||crypto.randomUUID(),revision:row?.revision||0,photo:x.photo||""};
   const date=x.date || (base().startsWith(ui.logMonth)?base():ui.logMonth+"-01");
   const body='<div class="pair">'+field(reading?"다 읽은 날":"운동한 날","date",date,dateAttrs+" required")+
-    select("기록한 사람","person",people,people[(x.person||1)-1])+'</div>'+
+    `<label>기록한 사람<select name="person">${people.map((label,i)=>
+      `<option value="${i+1}"${i+1===(x.person||1)?" selected":""}>${esc(label)}</option>`).join("")}</select></label></div>`+
     (reading ? field("책 제목","title",x.title,'required maxlength="120"')+
       field("저자 (선택)","author",x.author,'maxlength="80"')+
       area("나의 감상","comment",x.comment,'required placeholder="기억에 남은 문장과 그 이유를 적어 보세요."') :
@@ -441,7 +466,7 @@ async function saveLog(values) {
   let entry=null;
   if (values) {
     const get=k=>values.get(k).trim();
-    entry={kind:draft.kind,date:get("date"),person:people.indexOf(get("person"))+1,comment:get("comment")};
+    entry={kind:draft.kind,date:get("date"),person:Number(get("person")),comment:get("comment")};
     if (draft.kind==="reading") {
       if (!get("title") || !entry.comment) return showError("책 제목과 나의 감상을 적어 주세요.");
       Object.assign(entry,{title:get("title"),author:get("author")});
@@ -768,6 +793,8 @@ let renderedDay, expiryTimer, queued = false;
 
 function conceal() {
   unlocked = false;
+  peopleRequest=undefined;
+  setPeople(genericPeople);
   logPage=undefined;
   if (editing?.saving) {
     editing.saving=null;

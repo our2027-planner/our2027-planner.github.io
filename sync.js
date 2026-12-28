@@ -156,6 +156,13 @@ const Shared = (() => {
         if (r.revision!==expected+1) fail("denied");
         return r.revision;
       },
+      async logPeople() {
+        const {people}=await rpc("log_people",{});
+        if (!Array.isArray(people) || people.length!==2 || people[0]===people[1] ||
+            !people.every(s=>typeof s==="string" && s && s===s.trim() && [...s].length<=12 &&
+              !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(s))) return null;
+        return people;
+      },
       async logs(period,kind) {
         const r=await rpc("logs",{period,kind});
         if (!Array.isArray(r.items) || r.items.length>100 || documentBytes(r.items)>8400000 ||
