@@ -38,6 +38,47 @@ const Shared = (() => {
     return new Blob([json]).size + spaces;
   }
 
+  // Only accept bounded, single-scan baseline canvas JPEGs. Strip APP/COM
+  // segments (including EXIF, location and profiles) before storing a photo.
+  function workoutJPEG(url, strip=false) {
+    if (!Planner.coverOK(url)) return "";
+    const prefix = "data:image/jpeg;base64,";
+    const bytes = atob(url.slice(prefix.length));
+    if (btoa(bytes)!==url.slice(prefix.length)) return "";
+    const byte = i=>bytes.charCodeAt(i);
+    const word = i=>byte(i)*256+byte(i+1);
+    let clean=bytes.slice(0,2), frame=false, restart=false, quant=false, huffman=false;
+    for (let i=2; i+4<bytes.length;) {
+      const tag=byte(i+1), len=word(i+2), end=i+2+len;
+      if (byte(i)!==255 || len<2 || end>=bytes.length-2) return "";
+      if (strip && ((tag>=224 && tag<=239) || tag===254)) {
+        i=end;
+        continue;
+      }
+      if (tag===219 && len>=67) quant=true;
+      else if (tag===196 && len>=20) huffman=true;
+      else if (tag===221 && len===4) restart=word(i+4)>0;
+      else if (tag===192 && !frame && len===17 && byte(i+4)===8 && byte(i+9)===3 &&
+        [word(i+5),word(i+7)].every(n=>n>0 && n<=1024)) frame=true;
+      else if (tag===218 && len===12 && byte(i+4)===3 && frame && quant && huffman) {
+        if ((restart ? /\xff(?![\x00\xd0-\xd7])/ : /\xff(?!\x00)/).test(bytes.slice(end,-2)) || word(bytes.length-2)!==65497) return "";
+        return strip ? prefix+btoa(clean+bytes.slice(i)) : url;
+      } else return "";
+      clean+=bytes.slice(i,end);
+      i=end;
+    }
+    return "";
+  }
+  const logId = id=>typeof id==="string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+  function validLog(x) {
+    const text=(s,max)=>typeof s==="string" && [...s].length<=max && !/[\x00-\x08\x0b-\x1f\x7f]/.test(s);
+    if (!x || Object.keys(x).length!==6 || !Planner.validDate(x.date) ||
+        ![1,2].includes(x.person) || !text(x.comment,1200)) return false;
+    if (x.kind==="reading") return text(x.title,120) && !!x.title.trim() && text(x.author,80) &&
+      !/[\n\t]/.test(x.title+x.author) && !!x.comment.trim();
+    return x.kind==="workout" && text(x.exercise,80) && !/[\n\t]/.test(x.exercise) && !!workoutJPEG(x.photo);
+  }
+
   function client(config, location, secure, send = fetch) {
     if (!approved(config,location,secure)) fail("config");
     let token, expires, slot, stopped = false;
@@ -115,6 +156,21 @@ const Shared = (() => {
         if (r.revision!==expected+1) fail("denied");
         return r.revision;
       },
+      async logs(period,kind) {
+        const r=await rpc("logs",{period,kind});
+        if (!Array.isArray(r.items) || r.items.length>100 || documentBytes(r.items)>8400000 ||
+            new Set(r.items.map(x=>x?.id)).size!==r.items.length ||
+            !r.items.every(x=>x && Object.keys(x).length===3 && logId(x.id) &&
+              Number.isSafeInteger(x.revision) && x.revision>0 && validLog(x.entry) &&
+              x.entry.kind===kind && x.entry.date.slice(0,7)===period)) fail("invalid");
+        return r.items;
+      },
+      async changeLog(record_id,expected,entry) {
+        if (!logId(record_id) || !Number.isSafeInteger(expected) || expected<0 ||
+            (entry===null ? !expected : !validLog(entry))) fail("invalid");
+        const r=await rpc("change_log",{record_id,expected,entry});
+        if (r.revision!==expected+1 || r.id!==record_id) fail("invalid");
+      },
       async logout() {
         stopped = true;
         for (const request of requests) request.abort();
@@ -190,5 +246,5 @@ const Shared = (() => {
     }
     return {done:true};
   }
-  return {approved,client,translate,rebase};
+  return {approved,client,translate,rebase,workoutJPEG,validLog};
 })();

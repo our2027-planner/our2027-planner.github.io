@@ -380,3 +380,14 @@ textarea {resize:vertical}
 #syncIssue img {display:block;max-width:100%;max-height:180px;border-radius:10px}
 #syncIssue .form-actions {margin-top:10px}
 #notice:not(:empty) {padding-bottom:10px}
+
+.log-link {display:flex;align-items:center;justify-content:center;gap:8px;padding:16px 8px;color:var(--deep);font-weight:650}
+.log-link span {color:var(--muted);margin:0 4px}
+.log-card,.photo-view {padding:var(--pad)}
+.log-card h2 {margin:6px 0}
+.log-card p {white-space:pre-wrap}
+.log-card p:not(:empty) {margin-top:8px}
+.log-photo {display:block;width:100%;color:var(--wine);font-size:13px}
+.log-photo img,.photo-view img {display:block;width:100%;max-height:40vh;object-fit:contain;border-radius:14px;margin:10px 0;background:var(--bg)}
+.photo-view img {max-height:70dvh}
+#editor:has(.photo-view) {width:min(96vw,1024px)}

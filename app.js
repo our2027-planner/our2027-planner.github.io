@@ -38,7 +38,7 @@ const human = date => `${date.slice(0,4)}년 ${number(date)}월 ${number(date,8)
 const hour = time => !time ? "하루 종일" : `${Number(time.slice(0,2))<12?"오전":"오후"} ${Number(time.slice(0,2))%12||12}:${time.slice(3)}`;
 const ref = () => P.reference(data);
 const base = () => P.clampDate(ref());
-const route = () => Object.hasOwn(tabs, location.hash.slice(1)) ? location.hash.slice(1) : "home";
+const route = () => location.hash==="#logs" ? "logs" : Object.hasOwn(tabs, location.hash.slice(1)) ? location.hash.slice(1) : "home";
 let data, revision, slot, identity, api, pending, live;
 let unlocked = false, busy = false, suspended = false, resumeNeeded = false;
 const ui = {
@@ -100,6 +100,7 @@ function home() {
     <a class="stat panel" href="#goals">${stat("goals","목표 달성",t.goalsDone+`<small> / ${t.goals}</small>`,"sage")}</a>
     <a class="stat panel" href="#bucket">${stat("bucket","버킷리스트",t.bucketDone+`<small> / ${t.bucket}</small>`,"sand")}</a>
   </div>
+  <a class="panel log-link" href="#logs">${icon("book",21)}독서 기록 <span>·</span> ${icon("camera",21)}운동 인증 ${icon("right",18)}</a>
   <div class="columns">
     ${section("goals","목표 현황",goals.map(x=>button("edit",goalBody(x,true),"row","goals:"+x.id)).join("") || empty("아직 목표가 없어요.",addBtn("goals","목표 추가")))}
     ${section("calendar","다가오는 일정",events.map(eventRow).join("") || empty("예정된 일정이 없어요.",addBtn("events","일정 추가")))}
@@ -139,7 +140,7 @@ function monthNav(key,month) {
     `<option value="${y}"${year===y?" selected":""}>${y}년</option>`).join("");
   return `<div class="month-nav">
     <button class="icon-btn" data-action="${key}" data-arg="-1" aria-label="이전 달" ${month===P.minDate.slice(0,7)?"disabled":""}>${icon("left")}</button>
-    <h2 aria-live="polite"><select id="${key}Year" aria-label="${key==="month"?"캘린더":"회고"} 연도">${years}</select> ${number(month)}월</h2>
+    <h2 aria-live="polite"><select id="${key}Year" aria-label="${key==="month"?"캘린더":key==="logMonth"?"기록":"회고"} 연도">${years}</select> ${number(month)}월</h2>
     <button class="icon-btn" data-action="${key}" data-arg="1" aria-label="다음 달" ${month===P.maxDate.slice(0,7)?"disabled":""}>${icon("right")}</button>
   </div>`;
 }
@@ -253,10 +254,11 @@ function render(focusPage=false) {
   const page = route(), active = document.activeElement;
   const current = active?.dataset?.action;
   const focusArg = active?.dataset?.arg;
-  document.title = tabs[page] + " · OUR 2027";
+  document.title = "2027 Plan";
   $("#tabs").innerHTML = Object.entries(tabs).map(([k,v])=>`<a href="#${k}" ${k===page?'aria-current="page"':""}>${icon(k,23)}${v}</a>`).join("");
   main.className = "wrap "+(page==="home"?"dashboard":"inner");
-  main.innerHTML = page==="home"?home():page==="calendar"?calendar():page==="memories"?memories():collection(page);
+  if (page!=="logs") logPage=undefined;
+  main.innerHTML = page==="logs"?logView():page==="home"?home():page==="calendar"?calendar():page==="memories"?memories():collection(page);
   main.querySelectorAll("[data-width]").forEach(el=>el.style.width=Number(el.dataset.width)+"%");
   if (focusPage) {
     window.scrollTo(0,0);
@@ -368,7 +370,115 @@ function editCover() {
     <p class="hint">10MB 이하의 사진을 줄여 저장해요. 두 사람의 홈에 함께 표시되며 사진 비율을 유지해 전체를 보여줘요.</p>
     <div id="preview" role="status">${photoView()}</div>`);
 }
+const logKinds = {reading:"독서 기록",workout:"운동 인증"};
+const people = ["사람 1","사람 2"];
+let logKind="reading", logPage;
+function logView() {
+  const period=ui.logMonth, kind=logKind, reading=kind==="reading";
+  if (logPage?.period!==period || logPage.kind!==kind) {
+    const page=logPage={period,kind};
+    const client=api;
+    client.logs(period,kind).then(async items=>{
+      // Decode one at a time off-document after checking bounds and JPEG structure.
+      if (!reading) for (const {entry} of items) {
+        if (!unlocked || api!==client || logPage!==page) return;
+        const image=new Image();
+        image.src=entry.photo;
+        await image.decode();
+      }
+      if (!unlocked || api!==client || logPage!==page) return;
+      page.items=items;
+      render();
+    }).catch(error=>{
+      if (api!==client || !unlocked) return;
+      if (error.message==="denied") return denied();
+      if (logPage!==page) return;
+      page.error=true;
+      render();
+    });
+  }
+  const {items,error}=logPage;
+  const counts=items ? people.map((name,i)=>{
+    const count=items.filter(x=>x.entry.person===i+1).length;
+    return name+" · "+count+(reading?"권":"회");
+  }).join("　") : "";
+  const body=error ? empty("기록을 불러오지 못했어요.","연결을 확인한 뒤 새로고침해 주세요.") :
+    !items ? '<p role="status">기록을 불러오고 있어요…</p>' :
+    items.map(({entry:x,id})=>`<article class="panel log-card">
+      <div class="between"><span class="hint">${human(x.date)} · ${people[x.person-1]}</span>
+      ${button("logEdit",icon("edit",16)+"수정","light",id)}</div>
+      <h2>${esc(reading?x.title:x.exercise||"운동 인증")}</h2>
+      ${reading ? (x.author?`<p class="hint">${esc(x.author)}</p>`:"") :
+        button("logPhoto",`<img loading="lazy" src="${esc(x.photo)}" alt="운동 인증 사진">사진 크게 보기`,"log-photo",id)}
+      <p>${esc(x.comment)}</p></article>`).join("") || empty("이달의 "+logKinds[kind]+"이 없어요.","첫 기록을 남겨 보세요.");
+  return pageHead("독서 · 운동",button("logNew",icon("plus",17)+(reading?"완독 기록":"운동 인증"),"primary"))+
+    segment("logKind",Object.values(logKinds),logKinds[kind],"기록 종류","owners")+
+    monthNav("logMonth",period)+
+    `<div class="between summary"><span>${counts}</span>
+      ${button("logReload","새로고침","light")}</div>`+body;
+}
+function logForm(id) {
+  const row=logPage?.items?.find(item=>item.id===id);
+  if (id && !row) return;
+  const x=row?.entry || {}, reading=logKind==="reading";
+  editing={type:"log",kind:logKind,id:id||crypto.randomUUID(),revision:row?.revision||0,photo:x.photo||""};
+  const date=x.date || (base().startsWith(ui.logMonth)?base():ui.logMonth+"-01");
+  const body='<div class="pair">'+field(reading?"다 읽은 날":"운동한 날","date",date,dateAttrs+" required")+
+    select("기록한 사람","person",people,people[(x.person||1)-1])+'</div>'+
+    (reading ? field("책 제목","title",x.title,'required maxlength="120"')+
+      field("저자 (선택)","author",x.author,'maxlength="80"')+
+      area("나의 감상","comment",x.comment,'required placeholder="기억에 남은 문장과 그 이유를 적어 보세요."') :
+      `<label>인증 사진 한 장 (필수)<input type="file" id="workoutFile" accept="image/*"></label>
+      <p class="hint">10MB 이하 사진을 선택하세요. 위치 정보 등을 지우고 줄여서 함께 봐요.</p>
+      <div id="preview">${photoView()}</div>`+
+      field("운동 종류 (선택)","exercise",x.exercise,'maxlength="80"')+
+      area("한마디 (선택)","comment",x.comment));
+  openForm(logKinds[logKind]+(id?" 수정":" 추가"),body,id?button("delete",icon("trash",17)+"삭제","action-link"):"");
+}
+async function saveLog(values) {
+  const draft=editing, client=api;
+  if (draft.saving) return;
+  let entry=null;
+  if (values) {
+    const get=k=>values.get(k).trim();
+    entry={kind:draft.kind,date:get("date"),person:people.indexOf(get("person"))+1,comment:get("comment")};
+    if (draft.kind==="reading") {
+      if (!get("title") || !entry.comment) return showError("책 제목과 나의 감상을 적어 주세요.");
+      Object.assign(entry,{title:get("title"),author:get("author")});
+    } else {
+      if (!draft.photo) return showError("인증 사진을 선택해 주세요.");
+      Object.assign(entry,{exercise:get("exercise"),photo:draft.photo});
+    }
+    if (!Shared.validLog(entry)) return showError("날짜와 입력 내용을 확인해 주세요.");
+    if (draft.revision && !window.confirm("수정한 내용을 저장할까요?")) return;
+  }
+  const attempt=draft.saving={};
+  dialog.inert=true;
+  dialog.querySelector(confirmation?"#confirm .error":".error").textContent="저장 중…";
+  const active=()=>unlocked && client===api && editing===draft && draft.saving===attempt;
+  try {
+    await client.changeLog(draft.id,draft.revision,entry);
+    if (!active()) return;
+  } catch (error) {
+    if (!active()) return;
+    if (error.message==="denied") return denied();
+    if (error.message!=="invalid") draft.refresh=true;
+    showError(error.message==="conflict" ?
+      "다른 변경이 있어요. 입력한 내용을 복사한 뒤 창을 닫고 최신 기록을 확인해 주세요." :
+      error.message==="invalid" ? "입력 내용이나 월별 한도(100건, 8MB)를 확인해 주세요." :
+      "저장 여부를 확인할 수 없어요. 연결 후 그대로 다시 시도해 주세요.");
+    return;
+  } finally {
+    if (active()) { draft.saving=null; dialog.inert=false; }
+  }
+  if (entry) ui.logMonth=entry.date.slice(0,7);
+  draft.refresh=false;
+  logPage=undefined;
+  finish(entry?"기록을 저장했어요.":"삭제했어요.");
+}
+
 function photoView() {
+  if (editing.type==="log") return editing.photo ? `<img src="${esc(editing.photo)}" alt="운동 사진 미리보기">` : "";
   if (editing.type==="coverPhoto") {
     return P.coverOK(editing.photo) ?
       `<img src="${esc(editing.photo)}" alt="홈 사진 미리보기">${button("resetCover","기본 그림으로 변경","light")}` :
@@ -380,7 +490,8 @@ async function choosePhoto(file) {
   if (!file) return;
   const token = ++photoToken;
   const cover = editing.type==="coverPhoto";
-  const validImage = cover ? P.coverOK : P.photoOK;
+  const workout = editing.type==="log";
+  const validImage = workout ? Boolean : cover ? P.coverOK : P.photoOK;
   const submit = dialog.querySelector("[type=submit]");
   dialog.querySelectorAll(".action-link").forEach(b=>b.disabled=true);
   submit.disabled = true;
@@ -391,7 +502,7 @@ async function choosePhoto(file) {
     const standard = ["image/jpeg","image/png","image/webp"].includes(file.type);
     const mobile = ["image/heic","image/heif","image/avif"].includes(file.type) ||
       (!file.type && /\.(heic|heif|avif|jpe?g|png|webp)$/i.test(file.name));
-    if ((!standard && !(cover && mobile)) || file.size>10*1024*1024) throw Error();
+    if ((!standard && !((cover || workout) && mobile)) || file.size>10*1024*1024) throw Error();
     const image = new Image();
     url = URL.createObjectURL(file);
     image.src = url;
@@ -409,30 +520,34 @@ async function choosePhoto(file) {
     let result;
     for (const quality of [.82,.67,.5,.35]) {
       result = canvas.toDataURL("image/jpeg",quality);
+      if (workout) result=Shared.workoutJPEG(result,true);
       if (result && validImage(result)) break;
     }
     if (!result || !validImage(result)) throw Error();
     editing.photo = result;
   } catch {
-    if (token === photoToken) showError(cover ?
+    if (token === photoToken) showError(cover || workout ?
       "사진을 열거나 줄일 수 없어요. HEIC 등은 기기에 따라 지원되지 않아요. 10MB 이하의 더 작은 JPG 또는 PNG를 선택해 주세요." :
       "이 사진은 첨부할 수 없어요. 더 작은 JPG, PNG, WebP 파일을 선택해 주세요.");
   } finally {
     if (url) URL.revokeObjectURL(url);
     if (token === photoToken) {
       dialog.querySelector("#preview").innerHTML = photoView();
-      dialog.querySelector(cover?"#coverFile":"#photoFile").value = "";
+      dialog.querySelector(cover?"#coverFile":workout?"#workoutFile":"#photoFile").value = "";
       submit.disabled = false;
       dialog.querySelectorAll(".action-link").forEach(b=>b.disabled=false);
     }
   }
 }
 function close() {
+  dialog.inert=false;
   ++photoToken;
   dialog.close();
   dialog.setAttribute("aria-labelledby","dialogTitle");
   dialog.innerHTML = "";
+  const refresh=editing?.refresh && unlocked && route()==="logs";
   editing = confirmation = null;
+  if (refresh) { logPage=undefined; render(); }
 }
 function finish(message) {
   if (dialog.open) close();
@@ -442,6 +557,7 @@ function finish(message) {
 function ask(action) {
   confirmation = action;
   const caption =
+    editing.type==="log" ? logKinds[editing.kind]+"을 삭제할까요?" :
     action==="unphoto" ? "이 기록에서 사진을 뺄까요?" :
     (action==="clear"?"기념일을":editing.type==="reflection"?"월간 회고를":labels[editing.type]+"을")+" 삭제할까요?";
   $("#entry").hidden = true;
@@ -458,13 +574,15 @@ function back() {
   confirmation = null;
 }
 function resetViews() {
-  ui.month = ui.reflectionMonth = base().slice(0,7);
+  logKind="reading";
+  ui.logMonth = ui.month = ui.reflectionMonth = base().slice(0,7);
   ui.day = "";
   ui.showShifts = true;
   ui.journal = "기록";
   for (const t of ["goals","bucket"]) ui[t] = {owner:"전체",state:"전체",category:"전체"};
 }
 function confirmAction() {
+  if (editing.type==="log") return saveLog(null);
   const {type,id,month} = editing;
   if (confirmation==="unphoto") {
     back();
@@ -478,6 +596,7 @@ function confirmAction() {
   commit(next,"삭제했어요.");
 }
 function submitEntry(values) {
+  if (editing.type==="log") return saveLog(values);
   const {type,id,month} = editing;
   const val = k => (values.get(k)||"").trim();
   if (type==="coverPhoto") {
@@ -531,6 +650,18 @@ function submitEntry(values) {
 function action(key,arg) {
   const page = route();
   switch (key) {
+    case "logKind": logKind=arg==="독서 기록"?"reading":"workout"; break;
+    case "logReload": logPage=undefined; break;
+    case "logNew": return logForm();
+    case "logEdit": return logForm(arg);
+    case "logPhoto": {
+      const x=logPage?.items?.find(item=>item.id===arg)?.entry;
+      if (!x?.photo) return;
+      editing={type:"viewer"};
+      dialog.innerHTML=`<div class="photo-view"><div class="between"><h2 id="dialogTitle">운동 인증</h2>${button("cancel","닫기","secondary")}</div><img src="${esc(x.photo)}" alt="운동 인증 사진 전체"></div>`;
+      dialog.showModal();
+      return;
+    }
     case "logout": return logout();
     case "settings": case "anniversary": return settings(key);
     case "cover": return editCover();
@@ -554,7 +685,7 @@ function action(key,arg) {
     case "journal": ui.journal=arg; break;
     case "day": ui.day=ui.day===arg?"":arg; break;
     case "today": ui.month=base().slice(0,7); ui.day=base(); break;
-    case "month": case "reflectionMonth": {
+    case "logMonth": case "month": case "reflectionMonth": {
       const next = new Date(P.dateKey(ui[key],1)+"T00:00:00Z");
       next.setUTCMonth(next.getUTCMonth()+Number(arg));
       const date = next.toISOString().slice(0,10);
@@ -583,7 +714,7 @@ document.addEventListener("click",e=>{
 document.addEventListener("change",e=>{
   if (!unlocked || pending) return;
   const el = e.target;
-  if (el.id==="monthYear" || el.id==="reflectionMonthYear") {
+  if (el.id==="logMonthYear" || el.id==="monthYear" || el.id==="reflectionMonthYear") {
     const key = el.id.slice(0,-4), month = el.value+ui[key].slice(4);
     if (!P.validDate(P.dateKey(month,1))) return;
     ui[key] = month;
@@ -609,6 +740,7 @@ main.addEventListener("keydown",e=>{
 });
 // The phone picker may return while this same form is detached for reauthentication.
 dialog.addEventListener("change",e=>{
+  if (e.target.id==="workoutFile" && editing?.type==="log" && !editing.saving) choosePhoto(e.target.files[0]);
   if (e.target.id==="coverFile" && editing?.type==="coverPhoto" && !pending) choosePhoto(e.target.files[0]);
 });
 dialog.addEventListener("input", e=>{
@@ -623,7 +755,7 @@ dialog.addEventListener("submit", e=>{
 });
 dialog.addEventListener("cancel", e=>{
   e.preventDefault();
-  if (!pending && unlocked) { if (confirmation) back(); else close(); }
+  if (!pending && unlocked && !editing?.saving) { if (confirmation) back(); else close(); }
 });
 const notice = $("#notice");
 const issue = document.createElement("dialog");
@@ -636,6 +768,13 @@ let renderedDay, expiryTimer, queued = false;
 
 function conceal() {
   unlocked = false;
+  logPage=undefined;
+  if (editing?.saving) {
+    editing.saving=null;
+    editing.refresh=true;
+    dialog.inert=false;
+    dialog.querySelector(confirmation?"#confirm .error":".error").textContent="저장 여부를 확인하려면 그대로 다시 시도해 주세요.";
+  }
   if (dialog.open) {
     suspended = true;
     dialog.close();
@@ -645,7 +784,7 @@ function conceal() {
   issue.innerHTML = main.innerHTML = $("#tabs").innerHTML = "";
   $("#toast").textContent = notice.textContent = "";
   $("nav").hidden = $("#account").hidden = true;
-  document.title = "OUR 2027";
+  document.title = "2027 Plan";
   main.className = "wrap";
 }
 function forget() {
@@ -681,7 +820,7 @@ function loginPage(message="",setup=false) {
   clearCredentials();
   notice.textContent = message;
   const pinAttrs = 'type="password" inputmode="numeric" minlength="6" maxlength="6" pattern="[0-9]{6}" autocomplete="off" required';
-  main.innerHTML = `<section class="signin panel"><h1>우리의 2027년</h1>
+  main.innerHTML = `<section class="signin panel"><h1>2027 Plan</h1>
     <p class="hint">${setup ?
       "관리자에게 받은 일회용 코드를 입력하고 무작위 숫자 6자리를 정해 주세요. 날짜, 반복되거나 연속된 숫자는 피하세요." :
       "등록된 공유 PIN 6자리로 로그인해 주세요. 두 사람의 기록은 함께 저장돼요."}</p>
