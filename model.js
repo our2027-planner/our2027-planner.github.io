@@ -22,7 +22,7 @@ const Planner = (() => {
     const delta = diff(d, start);
     return delta < 0 ? "D" + delta : "D+" + (delta + 1);
   }
-  const listNames = ["goals", "bucket", "events", "memories"];
+  const listNames = ["goals", "bucket", "events", "upcoming", "memories"];
   const photoOK = p => p === "" || (typeof p === "string" && p.length <= 360000 &&
     /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(p));
   // Canvas JPEG only. Check SOI + marker prefix and EOI (ff d9) at
@@ -78,7 +78,8 @@ const Planner = (() => {
     if (!x || typeof x.id !== "string" || !/^n[1-9][0-9]{0,15}$/.test(x.id)) return false;
     if (type === "memories") return validDate(x.date) && written(x.text) && x.text.length <= 1200 && photoOK(x.photo);
     if (!written(x.title) || x.title.length > 70 || typeof x.note !== "string" || x.note.length > 1200) return false;
-    if (type === "events") return validDate(x.date) && typeof x.time === "string" &&
+    if (type === "upcoming" && !only(x,["id","title","note","date","time"])) return false;
+    if (type === "events" || type === "upcoming") return validDate(x.date) && typeof x.time === "string" &&
       (!x.time || /^([01]\d|2[0-3]):[0-5]\d$/.test(x.time));
     if (!categories.includes(x.category) || typeof x.archived !== "boolean") return false;
     if (type === "bucket") return typeof x.done === "boolean";
@@ -91,7 +92,8 @@ const Planner = (() => {
       (!Object.hasOwn(s,"shifts") || (only(s.shifts,groups) && Object.keys(s.shifts).length>0
         && Object.values(s.shifts).every(validGroup))) &&
       s.date === "" && (s.anniversary === "" || validDate(s.anniversary)) &&
-      listNames.every(k => Array.isArray(s[k]) && s[k].every(x => validItem(k, x) && Number(x.id.slice(1)) < s.serial)
+      listNames.every(k => (k==="upcoming" && !Object.hasOwn(s,k)) ||
+        Array.isArray(s[k]) && s[k].every(x => validItem(k, x) && Number(x.id.slice(1)) < s.serial)
         && new Set(s[k].map(x => x.id)).size === s[k].length) &&
       s.reflections && !Array.isArray(s.reflections) && typeof s.reflections === "object" &&
       Object.entries(s.reflections).every(([k,r]) => validReflection(r) &&
@@ -99,12 +101,12 @@ const Planner = (() => {
   }
   function upsert(s, type, item) {
     if (!listNames.includes(type)) throw Error("목록 오류");
-    if (item.id) return {...s, [type]: s[type].map(x => x.id === item.id ? {...x,...item} : x)};
-    return {...s, serial:s.serial+1, [type]: [{...item, id:"n"+s.serial}, ...s[type]]};
+    if (item.id) return {...s, [type]: (s[type] ?? []).map(x => x.id === item.id ? {...x,...item} : x)};
+    return {...s, serial:s.serial+1, [type]: [{...item, id:"n"+s.serial}, ...(s[type] ?? [])]};
   }
   function remove(s, type, id) {
-    if (!["events","memories"].includes(type)) throw Error("삭제할 수 없는 항목");
-    return {...s, [type]: s[type].filter(x => x.id !== id)};
+    if (!["events","upcoming","memories"].includes(type)) throw Error("삭제할 수 없는 항목");
+    return {...s, [type]: (s[type] ?? []).filter(x => x.id !== id)};
   }
   function reflect(s, month, entry) {
     const reflections = {...s.reflections};
@@ -121,7 +123,7 @@ const Planner = (() => {
     return completed(x) ? {...x, value:x.previous || 0} : {...x, previous:x.value, value:100};
   }
   const ordered = events => [...events].sort((a,b) => (a.date+a.time).localeCompare(b.date+b.time));
-  const upcoming = (s, date) => ordered(s.events.filter(x => x.date >= date));
+  const upcoming = (s, date) => ordered((s.upcoming ?? []).filter(x => x.date >= date));
   const inMonth = (items, period) => items.filter(x => x.date.startsWith(period+"-"));
   function totals(s) {
     const goals = filter(s.goals), bucket = filter(s.bucket);

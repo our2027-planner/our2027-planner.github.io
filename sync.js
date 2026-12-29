@@ -194,7 +194,7 @@ const Shared = (() => {
     Object.keys(a).length===Object.keys(b).length &&
     Object.keys(a).every(k=>Object.hasOwn(b,k) && same(a[k],b[k])));
   function rebase(base, draft, latest) {
-    for (const type of ["goals","bucket","events","memories","reflections","anniversary","coverPhoto","shifts"]) {
+    for (const type of ["goals","bucket","events","upcoming","memories","reflections","anniversary","coverPhoto","shifts"]) {
       if (base[type]===draft[type]) continue;
       let before, mine, theirs, merged, group;
       if (type==="anniversary" || type==="coverPhoto") {
@@ -232,13 +232,14 @@ const Shared = (() => {
         [before,mine,theirs] = [base,draft,latest].map(doc=>doc[type][month]);
         merged = Planner.reflect(latest,month,mine);
       } else {
-        const old = new Map(base[type].map(x=>[x.id,x]));
-        const changed = draft[type].find(x=>!same(old.get(x.id),x));
-        const id = changed?.id || base[type].find(x=>!draft[type].some(y=>y.id===x.id))?.id;
+        const [original, edited, current] = [base,draft,latest].map(doc=>doc[type] ?? []);
+        const old = new Map(original.map(x=>[x.id,x]));
+        const changed = edited.find(x=>!same(old.get(x.id),x));
+        const id = changed?.id || original.find(x=>!edited.some(y=>y.id===x.id))?.id;
         if (!id) continue;
         before = old.get(id);
         mine = changed;
-        theirs = latest[type].find(x=>x.id===id);
+        theirs = current.find(x=>x.id===id);
         if (same(mine,theirs)) return {done:true};
         if (!before || !theirs) {
           // A simultaneous insertion may have consumed the same serial.

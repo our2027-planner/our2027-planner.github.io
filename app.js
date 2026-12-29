@@ -29,7 +29,7 @@ const paths = {
 const icon = (name, size=22) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const tabs = {home:"홈",goals:"목표",bucket:"버킷리스트",calendar:"캘린더",memories:"추억"};
-const labels = {goals:"목표",bucket:"버킷리스트",events:"일정",memories:"추억",reflection:"월간 회고"};
+const labels = {goals:"목표",bucket:"버킷리스트",events:"일정",upcoming:"다가오는 일정",memories:"추억",reflection:"월간 회고"};
 const promptNames = {best:"가장 기억에 남는 순간", thanks:"서로에게 고마웠던 일", next:"다음 달에 함께 하고 싶은 일"};
 const number = (date, start=5) => Number(date.slice(start,start+2));
 const weekday = date => new Date(date+"T00:00:00Z").getUTCDay();
@@ -70,12 +70,12 @@ function goalBody(x, compact) {
     ${compact?"":`<span class="sub">${x.category}${x.note?" · "+esc(x.note):""}</span>`}
     <span class="meter">${bar(x.value)}<b>${x.value}%</b></span></span>`;
 }
-function eventRow(x) {
+function upcomingRow(x) {
   const left = P.diff(x.date,ref());
   const badge = left < 0 ? "" : `<span class="dday">${left?"D-"+left:"D-DAY"}</span>`;
   return button("edit",`<span class="date-tile">${number(x.date)}월<b>${number(x.date,8)}</b></span>
     <span class="grow"><strong>${esc(x.title)}</strong><span class="sub">${x.date.slice(0,4)}년 ${dayName(x.date)} · ${hour(x.time)}</span></span>${badge}`,
-    "row event","events:"+x.id);
+    "row event","upcoming:"+x.id);
 }
 function section(tab,title,body) {
   return `<section class="panel overview"><div class="between"><h2>${title}</h2><a class="more" href="#${tab}" aria-label="${title} 전체 보기">전체 보기${icon("right",15)}</a></div>${body}</section>`;
@@ -83,7 +83,8 @@ function section(tab,title,body) {
 function home() {
   const t = P.totals(data), d = ref(), percent = P.progress(d);
   const goals = P.filter(data.goals).sort((a,b)=>Number(P.completed(a))-Number(P.completed(b))).slice(0,3);
-  const events = P.upcoming(data,d).slice(0,3);
+  const upcoming = P.upcoming(data,d);
+  const past = P.ordered((data.upcoming ?? []).filter(x=>x.date<d)).reverse();
   const stat = (symbol,label,value,tint) => `<span class="stat-icon ${tint}">${icon(symbol,24)}</span><span><span class="stat-label">${label}</span><b>${value}</b></span>${icon("right",17)}`;
   const cover = P.coverOK(data.coverPhoto);
   return `<section class="hero${cover?" custom-cover":""}">
@@ -103,7 +104,11 @@ function home() {
   <a class="panel log-link" href="#logs">${icon("book",21)}독서 기록 <span>·</span> ${icon("camera",21)}운동 인증 ${icon("right",18)}</a>
   <div class="columns">
     ${section("goals","목표 현황",goals.map(x=>button("edit",goalBody(x,true),"row","goals:"+x.id)).join("") || empty("아직 목표가 없어요.",addBtn("goals","목표 추가")))}
-    ${section("calendar","다가오는 일정",events.map(eventRow).join("") || empty("예정된 일정이 없어요.",addBtn("events","일정 추가")))}
+    <section class="panel overview upcoming">
+      <div class="between"><h2>다가오는 일정</h2>${addBtn("upcoming")}</div>
+      ${upcoming.map(upcomingRow).join("") || '<p class="quiet">예정된 일정이 없어요.</p>'}
+      ${past.length?`<details><summary>지난 일정 (${past.length})</summary>${past.map(upcomingRow).join("")}</details>`:""}
+    </section>
   </div>`;
 }
 
@@ -138,29 +143,26 @@ function monthNav(key,month) {
   const year = Number(month.slice(0,4));
   const years = Array.from({length:201},(_,i)=>1900+i).map(y=>
     `<option value="${y}"${year===y?" selected":""}>${y}년</option>`).join("");
+  const monthLabel = key==="month" ?
+    `<select id="monthNumber" aria-label="캘린더 월">${Array.from({length:12},(_,i)=>
+      `<option value="${P.pad(i+1)}"${number(month)===i+1?" selected":""}>${i+1}월</option>`).join("")}</select>` :
+    number(month)+"월";
   return `<div class="month-nav">
     <button class="icon-btn" data-action="${key}" data-arg="-1" aria-label="이전 달" ${month===P.minDate.slice(0,7)?"disabled":""}>${icon("left")}</button>
-    <h2 aria-live="polite"><select id="${key}Year" aria-label="${key==="month"?"캘린더":key==="logMonth"?"기록":"회고"} 연도">${years}</select> ${number(month)}월</h2>
+    <h2 aria-live="polite"><select id="${key}Year" aria-label="${key==="month"?"캘린더":key==="logMonth"?"기록":"회고"} 연도">${years}</select> ${monthLabel}</h2>
     <button class="icon-btn" data-action="${key}" data-arg="1" aria-label="다음 달" ${month===P.maxDate.slice(0,7)?"disabled":""}>${icon("right")}</button>
   </div>`;
 }
-const dutyChoices = ["A","B","C","OFF","LEAVE"];
-const dutyName = code => code===P.shiftLabels[code] ? code : code+" "+P.shiftLabels[code];
+const dutyName = code => code==="OFF" ? "휴무" : P.shiftLabels[code];
 function shiftBadge(code,detail=false) {
   if (!code) return `<span class="duty unset-duty">${detail?"미설정":"–"}</span>`;
   return `<span class="duty duty-${code}">${detail?dutyName(code):P.shiftLabels[code]}</span>`;
 }
 function shiftSettings() {
-  const active = !!data.shifts;
-  const legend = dutyChoices.map(code=>code==="OFF"?'<span class="duty duty-OFF">휴무</span>':shiftBadge(code)).join("");
-  return `<div class="shift-tools">
-    <div class="between"><strong>교대 근무표</strong>
-      ${active?`<button type="button" class="light" data-action="showShifts" data-arg="" aria-label="근무 표시" aria-pressed="${ui.showShifts}">${ui.showShifts?"근무 숨기기":"근무 보기"}</button>`:""}
-    </div>
-    ${!active?'<p class="hint">등록된 교대 근무표가 없어요.</p>':
-      ui.showShifts?`<div class="shift-key">${legend}</div>
-        <p class="shift-guide">위 2조 · 아래 3조${P.groups.every(k=>data.shifts[k])?' · <span class="both-off">함께 휴무</span>':' · – 미설정'}</p>
-        <p class="shift-guide">날짜를 선택하면 연차만 등록하거나 취소할 수 있어요.</p>`:""}
+  if (!data.shifts) return '<p class="shift-guide">등록된 교대 근무표가 없어요.</p>';
+  return `<div class="between shift-tools">
+    <span>${ui.showShifts?"위 2조 · 아래 3조":"교대 근무표"}</span>
+    <button type="button" class="light" data-action="showShifts" data-arg="" aria-label="근무 표시" aria-pressed="${ui.showShifts}">${ui.showShifts?"근무 숨기기":"근무 보기"}</button>
   </div>`;
 }
 function duties(date) {
@@ -183,30 +185,47 @@ function shiftDetail(date) {
     }).join("")}
   </div>`;
 }
+const eventColor = x => "tone-"+(Number(x.id.slice(1))%4);
+function agendaRow(x) {
+  return button("edit",`<span class="agenda-time">${x.time?hour(x.time):"종일"}</span>
+    <span class="grow"><strong>${esc(x.title)}</strong>${x.note?`<span class="sub">${esc(x.note)}</span>`:""}</span>`,
+    "row agenda-row "+eventColor(x),"events:"+x.id);
+}
 function calendar() {
-  const {month,day} = ui, events = P.ordered(P.inMonth(data.events,month));
-  const subset = day ? events.filter(x=>x.date===day) : events;
+  const {month,day} = ui, today = ref();
   const visible = ui.showShifts && !!data.shifts;
-  let days = "<span></span>".repeat(weekday(P.dateKey(month,1)));
-  const lastDay = new Date(Date.UTC(Number(month.slice(0,4)),number(month),0)).getUTCDate();
-  for (let i=1;i<=lastDay;i++) {
-    const d = P.dateKey(month,i), n = events.filter(x=>x.date===d).length;
+  const byDate = new Map();
+  for (const event of data.events) {
+    if (!byDate.has(event.date)) byDate.set(event.date,[]);
+    byDate.get(event.date).push(event);
+  }
+  // Include complete Sunday–Saturday weeks, with inert slots outside the supported years.
+  const first = P.dateKey(month,1), offset = weekday(first);
+  const cursor = new Date(first+"T00:00:00Z");
+  cursor.setUTCDate(1-offset);
+  let days = "";
+  do {
+    const d = cursor.toISOString().slice(0,10);
+    cursor.setUTCDate(cursor.getUTCDate()+1);
+    if (!P.validDate(d)) { days += "<span></span>"; continue; }
+    const events = P.ordered(byDate.get(d) ?? []);
     const shifts = visible ? duties(d) : null;
     const badges = shifts ? shifts.codes.map((v,i)=>`<span class="shift-line shift-group-${i+2}">${shiftBadge(v)}</span>`).join("") : "";
-    days += `<button class="day${d===ref()?" today":""}${shifts?.off?" both-off":""}" data-action="day" data-arg="${d}" aria-pressed="${day===d}"
-      aria-label="${human(d)}${d===ref()?", 기준일":""}, 일정 ${n}개${shifts?", "+shifts.label:""}">${i}${badges}<span class="dots">${"<i></i>".repeat(Math.min(n,3))}</span></button>`;
-  }
-  const jump = P.validDate(ref()) ? button("today",data.date?"기준일":"오늘","light") : "";
-  return pageHead("캘린더",`<div class="tools">${jump}${addBtn("events","일정 추가")}</div>`) +
+    const dots = events.slice(0,3).map(x=>`<i class="${eventColor(x)}"></i>`).join("");
+    days += `<button class="day${d===today?" today":""}${d.startsWith(month)?"":" adjacent"}" data-action="day" data-arg="${d}" aria-pressed="${day===d}"
+      aria-label="${human(d)}${d===today?", 오늘":""}, 일정 ${events.length}개${shifts?", "+shifts.label:""}">
+      <span class="date-number">${number(d,8)}</span><span class="dots">${dots}</span>${badges}</button>`;
+  } while (cursor.getUTCDay()!==0 || cursor.toISOString().startsWith(month));
+  const subset = P.ordered(byDate.get(day) ?? []);
+  return pageHead("캘린더",`<div class="tools">${button("today","오늘","light")}${addBtn("events","일정 추가")}</div>`) +
     `<div class="columns calendar">
     <section class="panel">${monthNav("month",month)}
       ${shiftSettings()}
       <div class="grid-days${visible?" with-shifts":""}">${[..."일월화수목금토"].map(d=>`<b>${d}</b>`).join("")}${days}</div>
     </section>
-    <section class="panel overview"><div class="between"><h2 aria-live="polite">${day?human(day):number(month)+"월 일정"} <small>${subset.length}</small></h2>
-      ${day?button("day","월 전체","light"):""}</div>
-      ${day && visible?shiftDetail(day):""}
-      ${subset.map(eventRow).join("") || empty("등록된 일정이 없어요.",addBtn("events","일정 추가"))}
+    <section class="panel overview agenda"><div class="between"><h2 aria-live="polite">${human(day)} <small>${subset.length}</small></h2></div>
+      ${subset.map(agendaRow).join("") || '<p class="quiet">등록된 일정이 없어요.</p>'}
+      ${visible?shiftDetail(day):""}
     </section></div>`;
 }
 function journal() {
@@ -270,7 +289,10 @@ function render(focusPage=false) {
 }
 
 const dateAttrs = `type="date" min="${P.minDate}" max="${P.maxDate}"`;
-const calendarDate = () => ui.day || (ui.month===base().slice(0,7)?base():P.dateKey(ui.month,1));
+function selectMonth(month) {
+  ui.month = month;
+  ui.day = month===base().slice(0,7) ? base() : P.dateKey(month,1);
+}
 const field = (label,name,val,attrs="") => `<label>${label}<input name="${name}" value="${esc(val)}" ${attrs}></label>`;
 const area = (label,name,val,attrs="") => `<label>${label}<textarea name="${name}" rows="${name==="text"?5:3}" maxlength="1200" ${attrs}>${esc(val)}</textarea></label>`;
 const select = (label,name,items,value) => `<label>${label}<select name="${name}">${options(items,value)}</select></label>`;
@@ -309,9 +331,9 @@ function edit(type,id) {
     if (id) extra = button("archive",icon(x.archived?"undo":"archive",17)+(x.archived?"복원":"보관"),"action-link",type+":"+id);
   } else {
     const date = x.date || (type==="events" && route()==="calendar" ?
-      calendarDate() : base());
+      ui.day : base());
     body += '<div class="pair">'+field("날짜","date",date,dateAttrs+" required")+
-      (type==="events"?field("시간 (선택)","time",x.time,'type="time"'):"")+'</div>';
+      (type==="events" || type==="upcoming"?field("시간 (선택)","time",x.time,'type="time"'):"")+'</div>';
     if (id) extra = button("delete",icon("trash",17)+"삭제","action-link");
   }
   if (type==="memories") {
@@ -601,7 +623,7 @@ function back() {
 function resetViews() {
   logKind="reading";
   ui.logMonth = ui.month = ui.reflectionMonth = base().slice(0,7);
-  ui.day = "";
+  ui.day = base();
   ui.showShifts = true;
   ui.journal = "기록";
   for (const t of ["goals","bucket"]) ui[t] = {owner:"전체",state:"전체",category:"전체"};
@@ -648,7 +670,7 @@ function submitEntry(values) {
     const item = type==="memories" ? {id,text:val("text"),date:val("date"),photo:editing.photo} :
       {id,title:val("title"),note:val("note")};
     if (!(item.text || item.title)) return showError("공백 외의 내용도 적어 주세요.");
-    if (type==="events") Object.assign(item,{date:val("date"),time:val("time")});
+    if (type==="events" || type==="upcoming") Object.assign(item,{date:val("date"),time:val("time")});
     if (type==="goals" || type==="bucket") {
       const old = data[type].find(x=>x.id===id);
       Object.assign(item,{category:val("category"),archived:old?.archived||false});
@@ -660,7 +682,7 @@ function submitEntry(values) {
     commit(P.upsert(data,type,item),"저장했어요.",()=>{
       if (type==="events") {
         ui.month = item.date.slice(0,7);
-        ui.day = route()==="calendar" ? item.date : "";
+        ui.day = item.date;
       }
       if (type==="goals" || type==="bucket") {
         const f = ui[type];
@@ -708,15 +730,15 @@ function action(key,arg) {
     case "unphoto": return ask(key);
     case "owner": case "state": ui[page][key]=arg; break;
     case "journal": ui.journal=arg; break;
-    case "day": ui.day=ui.day===arg?"":arg; break;
+    case "day": if (!P.validDate(arg)) return; ui.day=arg; ui.month=arg.slice(0,7); break;
     case "today": ui.month=base().slice(0,7); ui.day=base(); break;
     case "logMonth": case "month": case "reflectionMonth": {
       const next = new Date(P.dateKey(ui[key],1)+"T00:00:00Z");
       next.setUTCMonth(next.getUTCMonth()+Number(arg));
       const date = next.toISOString().slice(0,10);
       if (!P.validDate(date)) return;
-      ui[key] = date.slice(0,7);
-      if (key==="month") ui.day="";
+      if (key==="month") selectMonth(date.slice(0,7));
+      else ui[key] = date.slice(0,7);
       break;
     }
     case "archive": case "toggle": {
@@ -734,16 +756,23 @@ document.addEventListener("click",e=>{
   const control = e.target.closest("[data-action]");
   if (control && !control.disabled) action(control.dataset.action,control.dataset.arg || "");
   const link = e.target.closest('a[href="#calendar"]');
-  if (link && route()==="home") { ui.month=base().slice(0,7); ui.day=""; }
+  if (link && route()==="home") selectMonth(base().slice(0,7));
 });
 document.addEventListener("change",e=>{
   if (!unlocked || pending) return;
   const el = e.target;
+  if (el.id==="monthNumber") {
+    const month = ui.month.slice(0,5)+el.value;
+    if (!P.validDate(P.dateKey(month,1))) return;
+    selectMonth(month);
+    render();
+    $("#monthNumber").focus({preventScroll:true});
+  }
   if (el.id==="logMonthYear" || el.id==="monthYear" || el.id==="reflectionMonthYear") {
     const key = el.id.slice(0,-4), month = el.value+ui[key].slice(4);
     if (!P.validDate(P.dateKey(month,1))) return;
-    ui[key] = month;
-    if (key==="month") ui.day="";
+    if (key==="month") selectMonth(month);
+    else ui[key] = month;
     render();
     $("#"+el.id).focus({preventScroll:true});
   }
@@ -760,7 +789,7 @@ main.addEventListener("keydown",e=>{
   date.setUTCDate(date.getUTCDate()+moves[e.key]);
   const next = date.toISOString().slice(0,10);
   if (!P.validDate(next)) return;
-  if (ui.month!==next.slice(0,7)) { ui.month=next.slice(0,7); ui.day=""; render(); }
+  ui.month=next.slice(0,7); ui.day=next; render();
   $(`[data-arg="${next}"]`).focus();
 });
 // The phone picker may return while this same form is detached for reauthentication.
@@ -1103,5 +1132,5 @@ window.addEventListener("online",poll);
 window.addEventListener("focus",poll);
 setInterval(poll,15000);
 loginPage();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js",{scope:"./"}).catch(()=>{});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js?v=2027-02",{scope:"./",updateViaCache:"none"}).catch(()=>{});
 })();

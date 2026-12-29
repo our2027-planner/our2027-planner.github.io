@@ -164,21 +164,34 @@ nav {position:fixed;z-index:3;bottom:0;left:0;right:0;background:#fffdf9f7;backd
 .month-nav {justify-content:center;gap:10px}
 .month-nav select {display:inline-block;width:auto;padding:6px;color:var(--deep);font-weight:600}
 .calendar>section:first-child {padding:14px 9px 20px}
-.grid-days {margin-top:10px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px 0;justify-items:center}
+.calendar .month-nav h2 {display:flex;gap:4px}
+.calendar .month-nav select {appearance:none;background:transparent;border:0;padding:0;text-align:center;font-size:23px;font-weight:800;letter-spacing:-.04em}
+.calendar .month-nav select:focus-visible {background:var(--pink)}
+#monthYear {width:82px}
+#monthNumber {width:52px}
+.grid-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px 0;justify-items:center}
 .grid-days b {font-size:13px;color:var(--muted);padding:8px 0}
-.day {display:flex;flex-direction:column;gap:2px;width:min(100%,44px);height:44px;border-radius:14px;font-size:15px;font-variant-numeric:tabular-nums;padding-top:6px}
-.day .dots {display:flex;gap:2px;height:5px}
-.day i {border-radius:50%;background:currentColor;width:4px;height:4px}
-.grid-days > :nth-child(7n+1) {color:#a43e46}
-.grid-days > :nth-child(7n) {color:#4d6376}
-.grid-days .today {box-shadow:inset 0 0 0 1.5px var(--wine);font-weight:700}
-.grid-days .day[aria-pressed=true] {background:var(--wine);color:white}
-.shift-tools {display:grid;gap:9px;margin:8px 5px 0;padding:12px 0;border-block:1px solid var(--line)}
+.day {display:flex;flex-direction:column;gap:0;width:100%;min-height:45px;border-radius:12px;font-size:15px;font-variant-numeric:tabular-nums}
+.date-number {display:grid;place-items:center;width:30px;height:30px;border-radius:50%;font-weight:600}
+.day .dots {display:flex;align-items:center;gap:2px;height:12px;padding-top:3px}
+.day i {border-radius:50%;background:var(--tone);width:5px;height:5px}
+.tone-0 {--tone:#bd5763}
+.tone-1 {--tone:#488477}
+.tone-2 {--tone:#c38438}
+.tone-3 {--tone:#7872af}
+.grid-days > :nth-child(7n+1) {color:#bc404a}
+.grid-days > :nth-child(7n) {color:#3869ad}
+.grid-days .adjacent {opacity:.45}
+.today .date-number {box-shadow:inset 0 0 0 1.5px var(--wine);color:var(--wine)}
+.day[aria-pressed=true] .date-number {background:var(--wine);color:white}
+.today[aria-pressed=true] .date-number {outline:2px solid #ebcbc8;outline-offset:1px}
+.quiet {color:var(--muted);font-size:14px;padding:16px 0 22px}
+.upcoming details {padding:12px 0;color:var(--muted)}
+.agenda-time {flex:none;width:72px;font-size:13px;font-weight:600;color:var(--deep)}
+.agenda-row .grow {border-left:4px solid var(--tone);padding:4px 0 4px 12px}
+.agenda-row .sub {white-space:pre-wrap}
+.shift-tools {margin:0 6px;color:var(--muted);font-size:13px}
 .shift-tools .light,.shift-detail .light {font-size:13px;min-height:38px}
-.group-buttons,.shift-key {display:flex;gap:6px}
-.group-buttons .secondary,.shift-key .duty {flex:1}
-.group-buttons button {padding-inline:6px;color:var(--wine);font-size:13px}
-.shift-key {gap:4px}
 .duty {display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:650;padding:3px 7px;border-radius:7px;white-space:nowrap;letter-spacing:0}
 .duty-A,.duty-D {background:#faedcc;color:#754a0e}
 .duty-B,.duty-E {background:#fae2de;color:#903848}
@@ -189,12 +202,10 @@ nav {position:fixed;z-index:3;bottom:0;left:0;right:0;background:#fffdf9f7;backd
 .shift-guide {font-size:13px;text-align:center;color:var(--muted)}
 .both-off {color:#285e43;background:#eff7ee;box-shadow:inset 0 0 0 1px #91b198}
 .shift-guide .both-off,.shift-detail .both-off {display:inline-block;padding:2px 9px;border-radius:10px;font-size:13px}
-.with-shifts .day {height:auto;min-height:78px;width:min(100%,64px);padding:3px 1px;border-radius:10px}
-.shift-line {display:flex;align-items:center;justify-content:center;width:90%;max-width:56px;padding:1px 0}
-.shift-line+.shift-line {border-top:1.5px solid #b6a39c;padding-top:4px;margin-top:1px}
-.day[aria-pressed=true] .shift-line+.shift-line {border-color:rgba(255,255,255,.8)}
-.day .duty {font-size:12px;line-height:18px;width:100%;max-width:42px;padding:0 2px;border-radius:4px}
-.shift-detail {padding:8px 0;border-bottom:1px solid var(--line)}
+.shift-line {display:flex;justify-content:center;width:80%;max-width:34px;padding:2px 0}
+.shift-line+.shift-line {border-top:1.5px solid #d4c6c0}
+.day .duty {font-size:11px;line-height:16px;width:100%;padding:0;border-radius:5px}
+.shift-detail {padding:8px 0;border-top:1px solid var(--line)}
 .shift-detail .between {margin:6px 0}
 .shift-detail .duty {margin-right:auto;font-size:14px}
 #shiftPreview {background:var(--bg);border-radius:12px;padding:12px;color:var(--deep);font-size:14px}
@@ -324,9 +335,9 @@ dialog {overflow:auto;scroll-padding:12px;
   .row strong {font-size:16px}
   .columns {grid-template-columns:repeat(2,minmax(0,1fr))}
   .overview .row {min-height:82px}
-  .calendar {grid-template-columns:1.15fr 1fr;align-items:start}
-  .inner:has(.calendar) {max-width:1064px}
-  .day {height:46px;width:46px;max-width:100%}
+  .columns.calendar {grid-template-columns:minmax(0,1fr)}
+  .inner:has(.calendar) {max-width:740px}
+  .day {max-width:70px}
   .collection .summary {margin-bottom:8px}
   .line {gap:10px}
   .owner {font-size:12px}
