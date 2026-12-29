@@ -114,7 +114,7 @@ main.wrap {padding:18px 0 calc(var(--nav) + 32px + env(safe-area-inset-bottom))}
 .grow {flex:1;display:block}
 .row strong {display:block;font-size:15px;letter-spacing:-.035em}
 .line {justify-content:flex-start;gap:7px}
-.owner {flex:none;font-size:11px;font-weight:550;color:#74645d;border-radius:6px;padding:2px 6px;background:#f6f1ea}
+.owner {flex:none;max-width:50%;overflow-wrap:anywhere;font-size:11px;font-weight:550;color:#74645d;border-radius:6px;padding:2px 6px;background:#f6f1ea}
 .meter {display:flex;align-items:center;gap:8px;margin-top:6px}
 .meter b {min-width:34px;text-align:right;font-size:12px;font-weight:600;color:var(--wine);letter-spacing:0}
 .color1+.grow .track span,.color6+.grow .track span {background:#82987b}
@@ -141,6 +141,7 @@ nav {position:fixed;z-index:3;bottom:0;left:0;right:0;background:#fffdf9f7;backd
 .segments {display:flex;gap:3px}
 .segments button {font-size:14px;color:var(--muted);font-weight:550;min-height:40px;white-space:nowrap}
 .owners {padding:4px;border-radius:15px;background:#efe9e1}
+.owners button[data-action="owner"] {min-width:0;white-space:normal;overflow-wrap:anywhere}
 .owners button {flex:1;border-radius:11px}
 .owners button[aria-pressed=true] {color:var(--deep);background:var(--card);box-shadow:0 1px 5px #69352c14}
 .pills button {padding:0 9px;border-radius:24px;font-size:13px}
@@ -189,6 +190,8 @@ nav {position:fixed;z-index:3;bottom:0;left:0;right:0;background:#fffdf9f7;backd
 .upcoming details {padding:12px 0;color:var(--muted)}
 .agenda-time {flex:none;width:72px;font-size:13px;font-weight:600;color:var(--deep)}
 .agenda-row .grow {border-left:4px solid var(--tone);padding:4px 0 4px 12px}
+.agenda-date {display:block;margin-top:4px;font-size:13px;color:var(--wine);font-variant-numeric:tabular-nums;text-wrap:balance}
+#rangeHint {margin:-8px 0 0}
 .agenda-row .sub {white-space:pre-wrap}
 .shift-tools {margin:0 6px;color:var(--muted);font-size:13px}
 .shift-tools .light,.shift-detail .light {font-size:13px;min-height:38px}

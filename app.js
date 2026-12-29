@@ -59,14 +59,14 @@ const empty = (title, hint="") => `<div class="empty">${icon("star",26)}<strong>
 const pageHead = (title, action="") => `<div class="page-head"><h1 tabindex="-1">${title}</h1>${action}</div>`;
 const bar = value => `<span class="track" aria-hidden="true"><span data-width="${value}"></span></span>`;
 const segment = (key, options, active, label, cls="") => `<div class="segments ${cls}" role="group" aria-label="${label}">${options.map(op =>
-  `<button type="button" data-action="${key}" data-arg="${op}" aria-pressed="${op===active}">${op}</button>`).join("")}</div>`;
+  `<button type="button" data-action="${key}" data-arg="${op}" aria-pressed="${op===active}">${key==="owner"?ownerText(op):op}</button>`).join("")}</div>`;
 function categoryBadge(category) {
   const i = P.categories.indexOf(category);
   return `<span class="badge color${i}">${icon(["book","leaf","plane","camera","coin","heart","home","star"][i])}</span>`;
 }
 function goalBody(x, compact) {
   return `${categoryBadge(x.category)}<span class="grow"><span class="line"><strong>${esc(x.title)}</strong>
-    <span class="owner">${x.owner}</span></span>
+    <span class="owner">${ownerText(x.owner)}</span></span>
     ${compact?"":`<span class="sub">${x.category}${x.note?" · "+esc(x.note):""}</span>`}
     <span class="meter">${bar(x.value)}<b>${x.value}%</b></span></span>`;
 }
@@ -122,7 +122,8 @@ function listRow(type,x) {
     ${x.archived ? button("archive",icon("undo",16)+"복원","light",key, x.title+" 복원"):button("edit",icon("edit",18),"icon-btn",key,x.title+" 수정")}
   </div>`;
 }
-const options = (items,selected) => items.map(v=>`<option${v===selected?" selected":""}>${v}</option>`).join("");
+const options = (items,selected,owner=false) => items.map(v=>
+  `<option value="${esc(v)}"${owner?' data-owner="'+esc(v)+'"':""}${v===selected?" selected":""}>${esc(owner?ownerLabel(v):v)}</option>`).join("");
 function collection(type) {
   const f = ui[type], goal = type==="goals";
   const items = P.filter(data[type],f.state,f.owner,f.category);
@@ -187,18 +188,21 @@ function shiftDetail(date) {
 }
 const eventColor = x => "tone-"+(Number(x.id.slice(1))%4);
 function agendaRow(x) {
+  const start = x.date.replaceAll("-",".");
+  let span = start;
+  if (x.endDate && x.endDate!==x.date) {
+    const sameCentury = x.date.slice(0,2)===x.endDate.slice(0,2);
+    span += " ~ "+x.endDate.slice(sameCentury ? 2 : 0).replaceAll("-",".");
+  }
   return button("edit",`<span class="agenda-time">${x.time?hour(x.time):"종일"}</span>
-    <span class="grow"><strong>${esc(x.title)}</strong>${x.note?`<span class="sub">${esc(x.note)}</span>`:""}</span>`,
+    <span class="grow"><strong>${esc(x.title)}</strong><span class="agenda-date">${span}</span>${x.note?`<span class="sub">${esc(x.note)}</span>`:""}</span>`,
     "row agenda-row "+eventColor(x),"events:"+x.id);
 }
 function calendar() {
   const {month,day} = ui, today = ref();
   const visible = ui.showShifts && !!data.shifts;
-  const byDate = new Map();
-  for (const event of data.events) {
-    if (!byDate.has(event.date)) byDate.set(event.date,[]);
-    byDate.get(event.date).push(event);
-  }
+  // Check only visible days, even for ranges spanning many years.
+  let subset = [];
   // Include complete Sunday–Saturday weeks, with inert slots outside the supported years.
   const first = P.dateKey(month,1), offset = weekday(first);
   const cursor = new Date(first+"T00:00:00Z");
@@ -208,7 +212,8 @@ function calendar() {
     const d = cursor.toISOString().slice(0,10);
     cursor.setUTCDate(cursor.getUTCDate()+1);
     if (!P.validDate(d)) { days += "<span></span>"; continue; }
-    const events = P.ordered(byDate.get(d) ?? []);
+    const events = P.eventsOn(data.events,d);
+    if (d===day) subset = events;
     const shifts = visible ? duties(d) : null;
     const badges = shifts ? shifts.codes.map((v,i)=>`<span class="shift-line shift-group-${i+2}">${shiftBadge(v)}</span>`).join("") : "";
     const dots = events.slice(0,3).map(x=>`<i class="${eventColor(x)}"></i>`).join("");
@@ -216,7 +221,6 @@ function calendar() {
       aria-label="${human(d)}${d===today?", 오늘":""}, 일정 ${events.length}개${shifts?", "+shifts.label:""}">
       <span class="date-number">${number(d,8)}</span><span class="dots">${dots}</span>${badges}</button>`;
   } while (cursor.getUTCDay()!==0 || cursor.toISOString().startsWith(month));
-  const subset = P.ordered(byDate.get(day) ?? []);
   return pageHead("캘린더",`<div class="tools">${button("today","오늘","light")}${addBtn("events","일정 추가")}</div>`) +
     `<div class="columns calendar">
     <section class="panel">${monthNav("month",month)}
@@ -276,7 +280,7 @@ function render(focusPage=false) {
   document.title = "2027 Plan";
   $("#tabs").innerHTML = Object.entries(tabs).map(([k,v])=>`<a href="#${k}" ${k===page?'aria-current="page"':""}>${icon(k,23)}${v}</a>`).join("");
   main.className = "wrap "+(page==="home"?"dashboard":"inner");
-  if (page!=="logs" && (logPage || peopleRequest)) clearLogView();
+  if (page!=="logs") logPage=undefined;
   main.innerHTML = page==="logs"?logView():page==="home"?home():page==="calendar"?calendar():page==="memories"?memories():collection(page);
   main.querySelectorAll("[data-width]").forEach(el=>el.style.width=Number(el.dataset.width)+"%");
   if (focusPage) {
@@ -295,7 +299,7 @@ function selectMonth(month) {
 }
 const field = (label,name,val,attrs="") => `<label>${label}<input name="${name}" value="${esc(val)}" ${attrs}></label>`;
 const area = (label,name,val,attrs="") => `<label>${label}<textarea name="${name}" rows="${name==="text"?5:3}" maxlength="1200" ${attrs}>${esc(val)}</textarea></label>`;
-const select = (label,name,items,value) => `<label>${label}<select name="${name}">${options(items,value)}</select></label>`;
+const select = (label,name,items,value) => `<label>${label}<select name="${name}">${options(items,value,name==="owner")}</select></label>`;
 let editing = null, confirmation = null, photoToken = 0;
 function openForm(title,body,extra="",submit="저장") {
   confirmation = null;
@@ -332,8 +336,13 @@ function edit(type,id) {
   } else {
     const date = x.date || (type==="events" && route()==="calendar" ?
       ui.day : base());
-    body += '<div class="pair">'+field("날짜","date",date,dateAttrs+" required")+
-      (type==="events" || type==="upcoming"?field("시간 (선택)","time",x.time,'type="time"'):"")+'</div>';
+    if (type==="events") {
+      body += '<div class="pair">'+field("시작일","date",date,dateAttrs+" required")+
+        field("종료일 (선택)","endDate",x.endDate,`type="date" min="${date}" max="${P.maxDate}" aria-describedby="rangeHint"`)+
+        '</div><p id="rangeHint" class="hint">종료일까지 포함해요. 비워 두면 하루 일정이에요.</p>'+
+        field("시간 (선택)","time",x.time,'type="time"');
+    } else body += '<div class="pair">'+field("날짜","date",date,dateAttrs+" required")+
+      (type==="upcoming"?field("시간 (선택)","time",x.time,'type="time"'):"")+'</div>';
     if (id) extra = button("delete",icon("trash",17)+"삭제","action-link");
   }
   if (type==="memories") {
@@ -353,7 +362,7 @@ function editReflection() {
 function settings(type) {
   editing = {type};
   if (type==="settings") {
-    openForm("설정",`<p class="sharing-info">공유 PIN으로 로그인 중이에요.<br>목표의 나·파트너 구분은 작성자가 직접 선택하며 모든 기록은 함께 보고 수정해요.</p>
+    openForm("설정",`<p class="sharing-info">공유 PIN으로 로그인 중이에요.<br>목표의 ${ownerText("나")}·${ownerText("파트너")} 구분은 작성자가 직접 선택하며 모든 기록은 함께 보고 수정해요.</p>
       <p class="hint">이 기기의 실제 오늘(${P.today()})을 기준으로 계산해요. 새로고침하면 다시 로그인해야 해요.</p>
       ${field("함께하기 시작한 날 (선택)","anniversary",data.anniversary,dateAttrs)}`,
       button("logout","로그아웃","action-link"));
@@ -395,15 +404,22 @@ function editCover() {
 const logKinds = {reading:"독서 기록",workout:"운동 인증"};
 const genericPeople = ["사람 1","사람 2"];
 let people=genericPeople, peopleRequest;
+// Log authors stay in RPC order. Only goal display reverses the two aliases.
+function ownerLabel(owner) {
+  if (people===genericPeople) return owner;
+  return owner==="나" ? people[1] : owner==="파트너" ? people[0] : owner;
+}
+function ownerText(owner) {
+  return `<bdi data-owner="${esc(owner)}">${esc(ownerLabel(owner))}</bdi>`;
+}
 function setPeople(labels) {
   people=labels;
   // A draft may survive concealment. Keep its selection, clear its private text.
+  for (const root of [main,dialog,issue]) {
+    root.querySelectorAll("[data-owner]").forEach(el=>el.textContent=ownerLabel(el.dataset.owner));
+  }
   const options=dialog.querySelector('select[name="person"]')?.options;
   if (options) people.forEach((label,i)=>options[i].textContent=label);
-}
-function clearLogView() {
-  logPage=peopleRequest=undefined;
-  setPeople(genericPeople);
 }
 async function loadPeople(client) {
   const request=peopleRequest={};
@@ -419,7 +435,6 @@ async function loadPeople(client) {
 }
 let logKind="reading", logPage;
 function logView() {
-  if (!peopleRequest) loadPeople(api);
   const period=ui.logMonth, kind=logKind, reading=kind==="reading";
   if (logPage?.period!==period || logPage.kind!==kind) {
     const page=logPage={period,kind};
@@ -671,6 +686,12 @@ function submitEntry(values) {
       {id,title:val("title"),note:val("note")};
     if (!(item.text || item.title)) return showError("공백 외의 내용도 적어 주세요.");
     if (type==="events" || type==="upcoming") Object.assign(item,{date:val("date"),time:val("time")});
+    if (type==="events") {
+      const end = val("endDate");
+      if (!P.validDate(item.date) || (end && !P.validDate(end))) return showError("1900년부터 2100년 사이의 날짜를 선택해 주세요.");
+      if (end && end<item.date) return showError("종료일은 시작일과 같거나 이후여야 해요.");
+      if (end && end!==item.date) item.endDate = end;
+    }
     if (type==="goals" || type==="bucket") {
       const old = data[type].find(x=>x.id===id);
       Object.assign(item,{category:val("category"),archived:old?.archived||false});
@@ -681,8 +702,8 @@ function submitEntry(values) {
     }
     commit(P.upsert(data,type,item),"저장했어요.",()=>{
       if (type==="events") {
-        ui.month = item.date.slice(0,7);
-        ui.day = item.date;
+        if (!id || !P.covers(item,ui.day)) ui.day = item.date;
+        ui.month = ui.day.slice(0,7);
       }
       if (type==="goals" || type==="bucket") {
         const f = ui[type];
@@ -798,6 +819,8 @@ dialog.addEventListener("change",e=>{
   if (e.target.id==="coverFile" && editing?.type==="coverPhoto" && !pending) choosePhoto(e.target.files[0]);
 });
 dialog.addEventListener("input", e=>{
+  if (editing?.type==="events" && e.target.name==="date")
+    dialog.querySelector("[name=endDate]").min = e.target.value || P.minDate;
   if (e.target.name==="value") {
     $("#progress").textContent=e.target.value+"%";
     e.target.setAttribute("aria-valuetext",e.target.value+"%");
@@ -957,6 +980,7 @@ function reveal(snapshot) {
     suspended = false;
   }
   if (pending) review(snapshot);
+  if (!peopleRequest) loadPeople(api);
 }
 
 // Serialize reads and writes. The client object also
@@ -1019,9 +1043,9 @@ function summary(value,change) {
   }
   if (typeof value==="string") return esc(value);
   const names = {title:"제목",value:"진행률",owner:"주인",category:"분야",archived:"보관",done:"완료",
-    date:"날짜",time:"시간",note:"메모",text:"기록",...promptNames};
+    date:"날짜",endDate:"종료일",time:"시간",note:"메모",text:"기록",...promptNames};
   return Object.entries(names).filter(([k])=>Object.hasOwn(value,k)).map(([k,label])=>
-    label+" · "+esc(typeof value[k]==="boolean"?(value[k]?"예":"아니요"):value[k])).join("\n")+
+    label+" · "+(k==="owner"?ownerText(value[k]):esc(typeof value[k]==="boolean"?(value[k]?"예":"아니요"):value[k]))).join("\n")+
     (value.photo?`<br><img src="${esc(value.photo)}" alt="첨부 사진">`:"");
 }
 function review(snapshot) {
@@ -1132,5 +1156,5 @@ window.addEventListener("online",poll);
 window.addEventListener("focus",poll);
 setInterval(poll,15000);
 loginPage();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js?v=2027-02",{scope:"./",updateViaCache:"none"}).catch(()=>{});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js?v=2027-04",{scope:"./",updateViaCache:"none"}).catch(()=>{});
 })();

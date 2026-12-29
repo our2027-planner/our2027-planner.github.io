@@ -76,6 +76,8 @@ const Planner = (() => {
     && [r.best,r.thanks,r.next].some(written);
   function validItem(type, x) {
     if (!x || typeof x.id !== "string" || !/^n[1-9][0-9]{0,15}$/.test(x.id)) return false;
+    if (Object.hasOwn(x,"endDate") && (type !== "events" || !validDate(x.endDate) || x.endDate < x.date)) return false;
+    if (type === "events" && !only(x,["id","title","note","date","time","endDate"])) return false;
     if (type === "memories") return validDate(x.date) && written(x.text) && x.text.length <= 1200 && photoOK(x.photo);
     if (!written(x.title) || x.title.length > 70 || typeof x.note !== "string" || x.note.length > 1200) return false;
     if (type === "upcoming" && !only(x,["id","title","note","date","time"])) return false;
@@ -101,6 +103,8 @@ const Planner = (() => {
   }
   function upsert(s, type, item) {
     if (!listNames.includes(type)) throw Error("목록 오류");
+    // Event forms and conflict retries supply a complete record. Omission clears endDate.
+    if (item.id && type==="events") return {...s, events:s.events.map(x=>x.id===item.id ? {...item} : x)};
     if (item.id) return {...s, [type]: (s[type] ?? []).map(x => x.id === item.id ? {...x,...item} : x)};
     return {...s, serial:s.serial+1, [type]: [{...item, id:"n"+s.serial}, ...(s[type] ?? [])]};
   }
@@ -122,6 +126,8 @@ const Planner = (() => {
     if ("done" in x) return {...x, done:!x.done};
     return completed(x) ? {...x, value:x.previous || 0} : {...x, previous:x.value, value:100};
   }
+  const covers = (event, day) => event.date <= day && day <= (event.endDate ?? event.date);
+  const eventsOn = (events, day) => events.filter(x=>covers(x,day)).sort((a,b)=>a.time.localeCompare(b.time));
   const ordered = events => [...events].sort((a,b) => (a.date+a.time).localeCompare(b.date+b.time));
   const upcoming = (s, date) => ordered((s.upcoming ?? []).filter(x => x.date >= date));
   const inMonth = (items, period) => items.filter(x => x.date.startsWith(period+"-"));
@@ -132,7 +138,7 @@ const Planner = (() => {
       memories:s.memories.length, months:Object.keys(s.reflections).length, events:s.events.length};
   }
   return {valid, upsert, remove, reflect, check, filter, owners, categories,
-    completed, ordered, upcoming, inMonth, totals, reference, today, dateKey, diff, validDate, reflectionKey,
+    completed, covers, eventsOn, ordered, upcoming, inMonth, totals, reference, today, dateKey, diff, validDate, reflectionKey,
     minDate, maxDate, clampDate, anniversary, progress, pad, photoOK, coverOK,
     groups, shiftLabels, maxCycle, parseCycle, validGroup, shiftOn, withGroup};
 })();
