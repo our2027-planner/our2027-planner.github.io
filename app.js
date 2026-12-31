@@ -80,8 +80,18 @@ function upcomingRow(x) {
 function section(tab,title,body) {
   return `<section class="panel overview"><div class="between"><h2>${title}</h2><a class="more" href="#${tab}" aria-label="${title} 전체 보기">전체 보기${icon("right",15)}</a></div>${body}</section>`;
 }
+function refreshYearProgress() {
+  if (!unlocked || document.hidden || route() !== "home") return;
+  const year = main.querySelector(".year");
+  if (!year) return;
+  const percent = P.progress();
+  if (year.getAttribute("aria-valuenow") === percent) return;
+  year.querySelector("b").textContent = percent + "%";
+  year.setAttribute("aria-valuenow", percent);
+  year.querySelector("[data-width]").style.width = percent + "%";
+}
 function home() {
-  const t = P.totals(data), d = ref(), percent = P.progress(d);
+  const t = P.totals(data), d = ref(), percent = P.progress();
   const goals = P.filter(data.goals).sort((a,b)=>Number(P.completed(a))-Number(P.completed(b))).slice(0,3);
   const upcoming = P.upcoming(data,d);
   const past = P.ordered((data.upcoming ?? []).filter(x=>x.date<d)).reverse();
@@ -1155,6 +1165,7 @@ window.addEventListener("pageshow",()=>{if (resumeNeeded) resume();});
 window.addEventListener("online",poll);
 window.addEventListener("focus",poll);
 setInterval(poll,15000);
+setInterval(refreshYearProgress,1000);
 loginPage();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js?v=2027-04",{scope:"./",updateViaCache:"none"}).catch(()=>{});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js?v=2027-06",{scope:"./",updateViaCache:"none"}).catch(()=>{});
 })();

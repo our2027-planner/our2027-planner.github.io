@@ -16,7 +16,15 @@ const Planner = (() => {
     return `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
   }
   const reference = s => s.date || today();
-  const progress = d => Math.max(0, Math.min(100, Math.round(diff(d, "2026-12-31") * 100 / 365)));
+  const yearStart = Date.parse("2027-01-01T00:00:00+09:00");
+  const yearEnd = Date.parse("2028-01-01T00:00:00+09:00");
+  function progress(now = Date.now()) {
+    if (now <= yearStart) return "0.0000";
+    if (now >= yearEnd) return "100.0000";
+    // Round in units of 0.0001%, reserving 100% for the end boundary.
+    const units = Math.round((now - yearStart) * 1000000 / (yearEnd - yearStart));
+    return (Math.min(units, 999999) / 10000).toFixed(4);
+  }
   function anniversary(start, d) {
     if (!start) return "";
     const delta = diff(d, start);
